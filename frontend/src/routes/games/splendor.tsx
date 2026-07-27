@@ -220,9 +220,8 @@ function SplendorSession() {
     }
 
     if (phase === "playing" || phase === "result") {
-      // GameStateNoti 스냅샷 도착 전(딜 진행 중)이면 준비 화면
-      if (!isGameReady(game)) return <GamePlaceholder room={room} onLeave={onLeave} />;
-      return <GameBoard onLeave={onLeave} />;
+      // result 는 위에서 ResultScreen 처리됨. 여기 오면 스냅샷 대기(딜 진행 중) → 준비 화면.
+      return <GamePlaceholder room={room} onLeave={onLeave} />;
     }
 
     // phase === "lobby"
@@ -236,9 +235,18 @@ function SplendorSession() {
     );
   };
 
+  // 스플렌더 게임 보드만 뷰포트 100% 고정·무스크롤(데스크탑). 그 외 화면은 중앙정렬 + 내부 스크롤.
+  // (플랫폼 로비/공용 셸은 이 라우트 밖이라 기존 스크롤 동작 그대로 유지.)
+  const boardReady = phase === "playing" && isGameReady(game);
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-4 py-12 sm:px-6">
-      {content()}
+    <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {boardReady ? (
+        <GameBoard onLeave={onLeave} />
+      ) : (
+        <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 items-center justify-center overflow-y-auto px-4 py-8 sm:px-6">
+          {content()}
+        </div>
+      )}
     </main>
   );
 }

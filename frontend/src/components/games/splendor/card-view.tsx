@@ -82,7 +82,7 @@ export function DevCard({
     return (
       <div
         className={cn(
-          "flex aspect-[3/4] w-full flex-col items-center justify-center rounded-xl border border-gold/20 bg-gradient-to-br from-secondary to-background text-muted-foreground",
+          "flex h-full w-full flex-col items-center justify-center rounded-xl border border-gold/20 bg-gradient-to-br from-secondary to-background text-muted-foreground",
           className,
         )}
       >
@@ -92,10 +92,11 @@ export function DevCard({
     );
   }
   const bonus: GemColorName | null = card.bonus;
+  // 크기는 호출부 래퍼(aspect-[3/4] + 높이/너비)가 결정. DevCard 는 부모를 채운다.
   return (
     <div
       className={cn(
-        "card-lux group relative aspect-[3/4] w-full overflow-hidden rounded-xl bg-card p-2.5 transition-all",
+        "card-lux group relative h-full w-full overflow-hidden rounded-xl bg-card p-2 transition-all",
         affordable && "ring-gold",
         className,
       )}

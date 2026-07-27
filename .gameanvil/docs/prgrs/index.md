@@ -39,6 +39,8 @@
 - 원칙: 회차 스코프 밖·이전 회차 산출물 보존, proto append-only(13~16, 기존 불변). 개발자/테스터는 agntids.md의 기존 에이전트 재개.
 
 ## 로그
+- 2026-07-27: 스플렌더 100vh 무스크롤 재구성 완료 — splendor 라우트 main만 flex/overflow-hidden 바운드(헤더는 flex-1 흡수, 전역 미적용), 보드=고정행(턴/플레이어/귀족)+티어영역 flex-1 min-h-0(카드 aspect-[3/4] h-full 로 가용높이 스케일), 우측 사이드바(뱅크/예약)+max-w-[1600px] 중앙정렬. index.tsx/__root.tsx 미변경(로비 스크롤 유지). typecheck/build OK, vitest 153/153. 치수분석 1280×800/1440×900/1920×1080 무스크롤(넘치면 카드 축소). 브라우저 스크린샷만 MCP 미복구로 미확인.
+- 2026-07-27: [UX] 스플렌더 게임 화면 스크롤 제거 요청 — 데스크탑 전용, **100vh 고정·overflow 없음**, 좌우 여백으로 균형. **스플렌더에 한해** 적용(플랫폼 로비/게임선택은 기존 유지). 클라 개발자에 위임(game-board/ splendor 라우트).
 - 2026-07-27: 정본 CardData 교체 완료·검증 — CardData.java를 정본 스플렌더 90장+귀족10장으로 하드코딩(3개 독립 재현본 교차검증, 자기색 비용 허용, 잘못된 단순화 제거, 엔진/proto 불변). 엔진 self-check 15 + CardDataTest 5 = 20/20. main 스팟체크: ID대역 40/30/20=90·귀족10(앞서 91/12는 팩토리 정의 오탐)·티어3 단색7/자기색 랜드마크 확인. **서버 테스터 누적 30/30 PASS(회귀 없음, Purchase/Reserve 포함, fresh 서버·JUnit XML 교차검증).**
 - 2026-07-27: 카드 젬 아트 완료 — card-view.tsx에 인라인 SVG CardGemArt(파셋 폴리곤, 명암=opacity, defs/filter/animation 미사용→경량·SSR안전), 색=보너스(GEM_VAR), 티어=명도/광택 차등(T1 0.62/T2 0.82/T3 1.0), 하단 from-card 페이드로 정보 가독성 유지, 신규 의존성 0. typecheck/build OK, 누적 vitest 153/153 통과. 브라우저 스크린샷만 MCP 미복구로 미확인(렌더 sanity로 대체).
 - 2026-07-27: [개선] 카드 이미지 추가 요청 — 공식 아트는 저작권/외부의존 불가 → **테마형 젬 아트(자체 SVG/CSS, 보너스색·티어 기반)**를 card-view에 추가(클라 전용, 서버 CardData 교체와 병렬). 자체완결(외부 CDN 없음)·럭셔리 톤·카드 정보 유지.

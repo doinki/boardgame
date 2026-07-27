@@ -139,15 +139,25 @@ export function GameBoard({ onLeave }: { onLeave: () => void }) {
   const myReserved = (me.reservedCardIds ?? []).map((id) => seen.current.get(id) ?? null);
 
   return (
-    <div className="animate-fade-up mx-auto w-full max-w-6xl px-3 pb-40 sm:px-6">
-      {/* 턴 배너 */}
-      <div className="card-lux mb-4 flex items-center justify-between gap-3 rounded-xl bg-card px-4 py-2.5">
-        <div className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">턴 {game.turnNumber}</span>
-          <span className="font-medium">{currentName}의 턴</span>
-          {game.finalRound && <Badge variant="outline" className="text-[10px] text-gold">최종 라운드</Badge>}
+    // 데스크탑 전용: 뷰포트(헤더 제외) 100% 높이 고정, 무스크롤. 내부를 flex 로 높이 배분.
+    <div className="animate-fade-up mx-auto flex h-full min-h-0 w-full max-w-[1600px] flex-col gap-2 overflow-hidden px-3 py-2">
+      {/* 턴 배너 (고정 높이) */}
+      <div className="card-lux flex shrink-0 items-center justify-between gap-3 rounded-xl bg-card px-4 py-2">
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="shrink-0 text-muted-foreground">턴 {game.turnNumber}</span>
+          <span className="truncate font-medium">{currentName}의 턴</span>
+          {game.finalRound && (
+            <Badge variant="outline" className="shrink-0 text-[10px] text-gold">
+              최종 라운드
+            </Badge>
+          )}
+          {!myTurn && !mustDiscard && (
+            <span className="hidden items-center gap-1 truncate text-xs text-muted-foreground sm:inline-flex">
+              <Ban className="size-3.5 shrink-0" /> {currentName}의 턴을 기다리는 중…
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {remaining !== null && (
             <span
               className={cn(
@@ -173,13 +183,16 @@ export function GameBoard({ onLeave }: { onLeave: () => void }) {
       </div>
 
       {game.finalRound && (
-        <div className="animate-fade-up mb-4 flex items-center justify-center gap-2 rounded-xl border border-gold/30 bg-gold-muted py-2 text-sm font-semibold text-gold">
+        <div className="flex shrink-0 items-center justify-center gap-2 rounded-lg border border-gold/30 bg-gold-muted py-1 text-sm font-semibold text-gold">
           <Crown className="size-4" /> 최종 라운드 — 누군가 명성 15점에 도달했습니다
         </div>
       )}
 
-      {/* 플레이어 패널 */}
-      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 플레이어 패널 (고정 높이, 인원수 만큼 컬럼) */}
+      <div
+        className="grid shrink-0 gap-2"
+        style={{ gridTemplateColumns: `repeat(${game.players.length}, minmax(0, 1fr))` }}
+      >
         {[...game.players]
           .sort((a, b) => a.seat - b.seat)
           .map((p) => (
@@ -192,142 +205,161 @@ export function GameBoard({ onLeave }: { onLeave: () => void }) {
           ))}
       </div>
 
-      {/* 귀족 */}
-      {game.nobles.length > 0 && (
-        <div className="mb-4">
-          <div className="mb-1 text-xs text-muted-foreground">귀족 (명성 3 · 회차 3 자동 획득)</div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {game.nobles.map((n) => (
-              <NobleTile key={n.nobleId} noble={n} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 개발 카드 (티어 3 → 1) */}
-      <div className="mb-4 flex flex-col gap-3">
-        {[3, 2, 1].map((tier) => {
-          const cards = game.boardCards.filter((c) => c.tier === tier);
-          const deckLeft = game.deckCounts[tier - 1] ?? 0;
-          return (
-            <div key={tier} className="flex items-stretch gap-2">
-              {/* 덱 */}
-              <div className="card-lux flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl bg-gradient-to-br from-secondary to-background p-2">
-                <span className="text-gilt text-lg font-bold">T{tier}</span>
-                <span className="text-[10px] text-muted-foreground">덱 {deckLeft}</span>
-                {canReserve && deckLeft > 0 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-1.5 text-[10px]"
-                    onClick={() => reserve({ deckTier: tier })}
-                  >
-                    예약
-                  </Button>
-                )}
-              </div>
-              {/* 공개 카드 4슬롯 */}
-              <div className="grid flex-1 grid-cols-4 gap-2">
-                {Array.from({ length: 4 }).map((_, i) => {
-                  const card = cards[i];
-                  if (!card) return <div key={i} className="rounded-xl border border-dashed border-border/40" />;
-                  const affordable = canAfford(card, me);
-                  return (
-                    <DevCard key={card.cardId} card={card} affordable={canAct && affordable}>
-                      {canAct && (
-                        <>
-                          <Button
-                            size="sm"
-                            className="h-6 flex-1 px-1 text-[10px]"
-                            disabled={!affordable}
-                            onClick={() => purchase("board", card.cardId)}
-                          >
-                            구매
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-6 flex-1 px-1 text-[10px]"
-                            disabled={!canReserve}
-                            onClick={() => reserve({ cardId: card.cardId })}
-                          >
-                            예약
-                          </Button>
-                        </>
-                      )}
-                    </DevCard>
-                  );
-                })}
-              </div>
+      {/* 메인 플레이 영역 (남는 높이 전부): 보드 + 사이드바 */}
+      <div className="flex min-h-0 flex-1 gap-3">
+        {/* 보드: 귀족 + 3티어 (가용 높이에 맞춰 카드 스케일) */}
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          {game.nobles.length > 0 && (
+            <div className="flex shrink-0 items-center gap-2 overflow-x-auto">
+              <span className="shrink-0 text-[10px] text-muted-foreground">귀족</span>
+              {game.nobles.map((n) => (
+                <NobleTile key={n.nobleId} noble={n} />
+              ))}
             </div>
-          );
-        })}
-      </div>
-
-      {/* 토큰 뱅크 */}
-      <div className="card-lux rounded-xl bg-card p-3">
-        <div className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Coins className="size-3.5" /> 토큰 더미 {canAct && "· 클릭해 선택 (서로 다른 3색 / 같은 색 2개[더미≥4])"}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {BANK_COLORS.map((c) => {
-            const n = bank[c] ?? 0;
-            const picked = picks.filter((p) => p === c).length;
-            const selectable = canAct && c !== "gold" && n > 0;
-            return (
-              <button
-                key={c}
-                type="button"
-                disabled={!selectable}
-                onClick={() => clickGem(c)}
-                className={cn(
-                  "relative flex flex-col items-center gap-1 rounded-lg px-2.5 py-2 transition-all",
-                  selectable ? "hover:-translate-y-0.5 hover:bg-secondary" : "opacity-60",
-                  picked > 0 && "ring-gold bg-gold-muted",
-                )}
-                title={c === "gold" ? "황금(예약 시에만 획득)" : undefined}
-              >
-                <Gem color={c} size="lg" />
-                <span className="text-xs font-semibold tabular-nums">{n}</span>
-                {picked > 0 && (
-                  <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-gold text-[10px] font-bold text-gold-foreground">
-                    {picked}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 내 예약 카드 */}
-      {myReserved.length > 0 && (
-        <div className="mt-4">
-          <div className="mb-1 text-xs text-muted-foreground">내 예약 카드 ({myReserved.length}/3)</div>
-          <div className="flex gap-2">
-            {myReserved.map((card, i) => (
-              <div key={card?.cardId ?? `r${i}`} className="w-24">
-                <DevCard card={card} faceDown={!card} affordable={canAct && !!card && canAfford(card, me)}>
-                  {canAct && card && (
-                    <Button
-                      size="sm"
-                      className="h-6 w-full px-1 text-[10px]"
-                      disabled={!canAfford(card, me)}
-                      onClick={() => purchase("reserved", card.cardId)}
-                    >
-                      구매
-                    </Button>
-                  )}
-                </DevCard>
-              </div>
-            ))}
+          )}
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+            {[3, 2, 1].map((tier) => {
+              const cards = game.boardCards.filter((c) => c.tier === tier);
+              const deckLeft = game.deckCounts[tier - 1] ?? 0;
+              return (
+                <div key={tier} className="flex min-h-0 flex-1 items-stretch justify-center gap-2">
+                  {/* 덱 (카드와 동일 비율) */}
+                  <div className="card-lux flex aspect-[3/4] h-full shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl bg-gradient-to-br from-secondary to-background p-1 text-center">
+                    <span className="text-gilt text-base leading-none font-bold">T{tier}</span>
+                    <span className="text-[9px] text-muted-foreground">덱 {deckLeft}</span>
+                    {canReserve && deckLeft > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-5 px-1 text-[9px]"
+                        onClick={() => reserve({ deckTier: tier })}
+                      >
+                        예약
+                      </Button>
+                    )}
+                  </div>
+                  {/* 공개 카드 4슬롯 (높이 기준으로 스케일) */}
+                  {Array.from({ length: 4 }).map((_, i) => {
+                    const card = cards[i];
+                    if (!card) {
+                      return (
+                        <div
+                          key={i}
+                          className="aspect-[3/4] h-full shrink-0 rounded-xl border border-dashed border-border/40"
+                        />
+                      );
+                    }
+                    const affordable = canAfford(card, me);
+                    return (
+                      <div key={card.cardId} className="aspect-[3/4] h-full shrink-0">
+                        <DevCard card={card} affordable={canAct && affordable}>
+                          {canAct && (
+                            <>
+                              <Button
+                                size="sm"
+                                className="h-6 flex-1 px-1 text-[10px]"
+                                disabled={!affordable}
+                                onClick={() => purchase("board", card.cardId)}
+                              >
+                                구매
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-6 flex-1 px-1 text-[10px]"
+                                disabled={!canReserve}
+                                onClick={() => reserve({ cardId: card.cardId })}
+                              >
+                                예약
+                              </Button>
+                            </>
+                          )}
+                        </DevCard>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
         </div>
-      )}
 
-      {/* 토큰 선택 액션 트레이 (고정) */}
+        {/* 사이드바: 토큰 뱅크 + 내 예약 카드 */}
+        <div className="flex w-56 shrink-0 flex-col gap-2">
+          <div className="card-lux shrink-0 rounded-xl bg-card p-2.5">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Coins className="size-3.5" /> 토큰 더미
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {BANK_COLORS.map((c) => {
+                const n = bank[c] ?? 0;
+                const picked = picks.filter((p) => p === c).length;
+                const selectable = canAct && c !== "gold" && n > 0;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    disabled={!selectable}
+                    onClick={() => clickGem(c)}
+                    className={cn(
+                      "relative flex flex-col items-center gap-0.5 rounded-lg py-1.5 transition-all",
+                      selectable ? "hover:-translate-y-0.5 hover:bg-secondary" : "opacity-60",
+                      picked > 0 && "ring-gold bg-gold-muted",
+                    )}
+                    title={c === "gold" ? "황금(예약 시에만 획득)" : undefined}
+                  >
+                    <Gem color={c} size="md" />
+                    <span className="text-xs font-semibold tabular-nums">{n}</span>
+                    {picked > 0 && (
+                      <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-gold text-[10px] font-bold text-gold-foreground">
+                        {picked}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {canAct && (
+              <p className="mt-1.5 text-[10px] leading-tight text-muted-foreground">
+                클릭해 선택: 서로 다른 3색 / 같은 색 2개(더미≥4)
+              </p>
+            )}
+          </div>
+
+          {/* 내 예약 카드 */}
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-1 shrink-0 text-xs text-muted-foreground">
+              내 예약 카드 ({myReserved.length}/3)
+            </div>
+            <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-1.5 overflow-y-auto">
+              {myReserved.map((card, i) => (
+                <div key={card?.cardId ?? `r${i}`} className="aspect-[3/4]">
+                  <DevCard
+                    card={card}
+                    faceDown={!card}
+                    affordable={canAct && !!card && canAfford(card, me)}
+                  >
+                    {canAct && card && (
+                      <Button
+                        size="sm"
+                        className="h-6 w-full px-1 text-[10px]"
+                        disabled={!canAfford(card, me)}
+                        onClick={() => purchase("reserved", card.cardId)}
+                      >
+                        구매
+                      </Button>
+                    )}
+                  </DevCard>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 토큰 선택 액션 트레이 (고정 오버레이 — 스크롤 유발 안 함) */}
       {picks.length > 0 && (
-        <div className="animate-fade-up fixed inset-x-0 bottom-0 z-40 border-t border-gold/25 bg-background/85 backdrop-blur-xl">
+        <div className="animate-fade-up fixed inset-x-0 bottom-0 z-40 border-t border-gold/25 bg-background/90 backdrop-blur-xl">
           <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
             <span className="text-sm text-muted-foreground">
               {isTwoSame ? "같은 색 2개" : `서로 다른 ${new Set(picks).size}색`}
@@ -346,13 +378,6 @@ export function GameBoard({ onLeave }: { onLeave: () => void }) {
               </Button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* 관전(내 턴 아님) 안내 */}
-      {!myTurn && !mustDiscard && (
-        <div className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Ban className="size-4" /> {currentName}의 턴을 기다리는 중…
         </div>
       )}
 
