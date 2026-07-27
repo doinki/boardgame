@@ -1,0 +1,108 @@
+{
+  "name": "gameanvil-connector",
+  "version": "2.2.1",
+  "description": "GameAnvil Connector for Javascript",
+  "type": "module",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js",
+      "types": "./dist/types/index.d.ts"
+    }
+  },
+  "scripts": {
+    "protoc": "node ./bin/protoc.js ./src/main/protobuf ./src/main/ts/protocol && node ./bin/protoc.js ./src/test/protobuf ./src/test/ts/protocol",
+    "test": "npx karma start karma.conf.cjs",
+    "start": "npm run --prefix ./sample start",
+    "build": "node ./bin/buildAll.js",
+    "clear": "rm -rf dist",
+    "typedoc": "typedoc"
+  },
+  "nyc": {
+    "check-coverage": false,
+    "lines": 70,
+    "statements": 70,
+    "functions": 90,
+    "branches": 70,
+    "per-file": true,
+    "include": [
+      "**/*.ts"
+    ],
+    "extension": [
+      ".ts",
+      ".tsx"
+    ],
+    "exclude": [
+      "sample/**",
+      "src/test/**"
+    ],
+    "require": [
+      "ts-node/register"
+    ],
+    "reporter": [
+      "text",
+      "lcov",
+      "text-summary"
+    ],
+    "sourceMap": true,
+    "instrument": true,
+    "all": true,
+    "cache": false
+  },
+  "keywords": [
+    "GameAnvil",
+    "Connector"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@rinsuki/lz4-ts": "^1.0.1",
+    "@types/ws": "^8.5.10",
+    "acorn": "^8.11.3",
+    "acorn-walk": "^8.3.2",
+    "protobufjs": "^7.2.6",
+    "protobufjs-cli": "^1.1.2",
+    "websocket": "^1.0.34",
+    "ws": "^8.16.0"
+  },
+  "bin": {
+    "codeinserter": "bin/insertCode.js",
+    "gameanvil/protoc": "bin/protoc.js"
+  },
+  "devDependencies": {
+    "@types/chai": "^4.1.3",
+    "@types/expect": "^24.3.0",
+    "@types/lodash": "^4.14.95",
+    "@types/long": "^3.0.32",
+    "@types/mocha": "^10.0.6",
+    "@types/node": "^20.8.0",
+    "@types/websocket": "^1.0.10",
+    "chai": "^4.1.2",
+    "dts-generator": "^2.1.0",
+    "istanbul": "^0.4.5",
+    "karma": "^6.4.4",
+    "karma-chrome-launcher": "^3.2.0",
+    "karma-mocha": "^2.0.1",
+    "karma-typescript": "^5.5.4",
+    "karma-webpack": "^5.0.1",
+    "long": "^3.2.0",
+    "mocha": "^10.4.0",
+    "npm-run-all": "^4.1.3",
+    "nyc": "^11.7.3",
+    "source-map-loader": "^0.2.3",
+    "source-map-support": "^0.5.6",
+    "ts-loader": "^9.5.1",
+    "ts-node": "^10.9.2",
+    "tslint": "^5.9.1",
+    "typedoc": "^0.26.11",
+    "typescript": "^5.4.2"
+  },
+  "directories": {
+    "doc": "docs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.nhnent.com/game-server-engine/client-connector-typescript.git"
+  }
+}

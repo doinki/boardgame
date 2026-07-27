@@ -1,0 +1,74 @@
+// GameAnvil 2.2 server build script
+// 좌표 SoT: gameanvil://meta/downloads (jdk25 classifier).
+// gameanvil_template_get(kind="project", version="2.2") 로 렌더된 결과에서
+// [deviation] proto SSOT 경로만 기획(constants.md) 에 맞춰 조정했다:
+//   template 기본값 '../doc/proto' → 'src/main/proto' (server/src/main/proto/protocol.proto).
+// 그 외는 NHN Cloud GameAnvil Template 2.2.0 기준.
+
+plugins {
+    id 'java'
+    // [deviation] IntelliJ 템플릿은 protoc 바이너리를 동봉하지만, AI 워크플로우에서는
+    // cross-platform 결정성을 위해 Gradle protobuf 플러그인을 사용한다.
+    id 'com.google.protobuf' version '0.9.4'
+    id 'org.springframework.boot' version '4.0.2'
+}
+
+group = 'com.nhn.boardgame.splendor'
+version = '0.1.0-SNAPSHOT'
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+
+// [deviation] IntelliJ 템플릿은 IDE Project SDK 에 의존하지만, AI 워크플로우는 IDE 가 없으므로
+// toolchain 을 명시해 Gradle 이 JDK 25 를 자동 provisioning 하도록 한다.
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+
+// proto SSOT 는 기획 constants.md 가 정한 server/src/main/proto/protocol.proto.
+// 이는 com.google.protobuf 플러그인의 기본 proto 소스 디렉터리(src/main/proto)와 동일하므로
+// sourceSets 의 proto srcDir 을 별도로 지정하지 않는다.
+// (지정하면 기본 dir 과 중복되어 processResources 에서 'protocol.proto is a duplicate' 로 실패)
+// template 기본값 '../doc/proto' 대비 [deviation]: SSOT 위치만 src/main/proto 로 조정.
+
+protobuf {
+    protoc { artifact = 'com.google.protobuf:protoc:4.28.3' }
+}
+
+ext.gameAnvilJvmArgs = [
+        "-Xmx2g",
+        "--add-opens", "java.base/java.lang=ALL-UNNAMED",
+        "--add-opens", "java.base/java.lang.invoke=ALL-UNNAMED",
+        "--add-opens", "java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--add-opens", "java.base/java.nio=ALL-UNNAMED",
+        "-Dio.netty.tryReflectionSetAccessible=true",
+        "-Dio.netty.noUnsafe=false"
+]
+
+task runMain(dependsOn: classes, type: JavaExec) {
+    mainClass = 'com.nhn.boardgame.splendor.Main'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    jvmArgs = gameAnvilJvmArgs
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.runtimeClasspath
+}
+
+bootRun {
+    jvmArgs = gameAnvilJvmArgs
+}
+
+dependencies {
+    // ⛔ gameanvil-core / protobuf-java 를 직접 의존하지 마라 — gameanvil 이 transitive 로 제공한다.
+    implementation 'com.nhn.gameanvil:gameanvil:2.2.0-jdk25'
+    testImplementation platform('org.junit:junit-bom:5.10.0')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    // Gradle 9 + JUnit5: 런처를 test 런타임 클래스패스에 명시(미포함 시 "Failed to load JUnit Platform").
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}

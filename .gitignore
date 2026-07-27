@@ -1,0 +1,41 @@
+# ── 의존성 ──
+node_modules/
+
+# ── 웹 클라이언트 빌드/캐시 (Vite / TanStack Start) ──
+dist/
+dist-ssr/
+.output/
+.tanstack/
+.nitro/
+.vinxi/
+.wrangler/
+__unconfig*
+
+# ── 서버 빌드/캐시 (Gradle / Java) ──
+build/
+.gradle/
+bin/
+out/
+
+# ── 로그 ──
+*.log
+logs/
+
+# ── 환경/로컬 설정 ──
+*.local
+.env*
+!.env.example
+
+# ── TypeScript ──
+*.tsbuildinfo
+
+# ── 테스트/도구 산출물 ──
+coverage/
+.playwright-mcp/
+todos.json
+
+# ── OS / 에디터 ──
+.DS_Store
+.idea/
+*.iml
+.vscode/

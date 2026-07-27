@@ -1,0 +1,9 @@
+{
+  "name": "board",
+  "private": true,
+  "type": "module",
+  "scripts": {},
+  "devDependencies": {
+    "oxfmt": "^0.60.0"
+  }
+}

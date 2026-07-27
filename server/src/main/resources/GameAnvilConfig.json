@@ -1,0 +1,39 @@
+{
+  "common": {
+    "meetEndPoints": ["127.0.0.1:18000"],
+    "ipcIp": "127.0.0.1",
+    "debugMode": false
+  },
+  "location": {
+    "clusterSize": 1,
+    "replicaSize": 1,
+    "shardFactor": 2
+  },
+  "match": {
+    "nodeCnt": 1
+  },
+  "gateway": {
+    "nodeCnt": 1,
+    "ip": "0.0.0.0",
+    "dns": "",
+    "connectGroup": {
+      "TCP_SOCKET": {
+        "port": 18200,
+        "idleClientTimeout": 240000
+      },
+      "WEB_SOCKET": {
+        "port": 18300,
+        "idleClientTimeout": 0
+      }
+    }
+  },
+  "game": [
+    {
+      "nodeCnt": 1,
+      "serviceId": 1,
+      "serviceName": "SplendorGame",
+      "channelIDs": [[""]],
+      "userTimeout": 60000
+    }
+  ]
+}

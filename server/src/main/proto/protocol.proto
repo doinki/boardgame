@@ -1,0 +1,215 @@
+syntax = "proto3";
+package boardgame.splendor;
+
+option java_package = "com.nhn.boardgame.splendor.protocol";
+option java_outer_classname = "SplendorProtocol";
+// !! java_multiple_files = true 절대 금지 — GameAnvil 역직렬화 깨짐 !!
+//
+// [SSOT] 이 파일이 server/client/test 공용 protocol SSOT 다.
+// 규약:
+//   - proto 메시지의 "선언 순서 = msgId index". 신규 메시지는 파일 끝에 append-only 로만 추가한다.
+//   - 기존 메시지 사이에 삽입하거나 순서를 바꾸면 msgId 가 어긋나 클라/서버 역직렬화가 깨진다.
+//   - enum 은 msgId 를 소비하지 않는다(공유 상수 블록).
+//
+// 회차 1 범위: 커스텀 메시지 [1]~[6] 만 선언(EnterRoomReq/RoomInfoNoti/PlayerReadyReq/
+//              StartGameReq/GameStartedNoti/ActionRejectedNoti). 회차 2·3 메시지는 미선언.
+//              (2·3회차 개발자가 파일 끝에 append)
+
+// ────────────────────────────────────────────────────────────
+// 공유 Enum (constants.md SSOT, 선언 순서 고정)
+// ────────────────────────────────────────────────────────────
+enum GemColor {
+  GEM_UNKNOWN = 0;
+  EMERALD     = 1;  // 초록
+  SAPPHIRE    = 2;  // 파랑
+  RUBY        = 3;  // 빨강
+  DIAMOND     = 4;  // 흰색
+  ONYX        = 5;  // 검정
+  GOLD        = 6;  // 황금(조커) — 토큰 획득 액션 대상 아님
+}
+
+enum Tier { TIER_UNKNOWN = 0; TIER_1 = 1; TIER_2 = 2; TIER_3 = 3; }
+
+enum TakeMode { TAKE_UNKNOWN = 0; THREE_DIFFERENT = 1; TWO_SAME = 2; }
+
+enum CardSource { SRC_UNKNOWN = 0; BOARD = 1; RESERVED = 2; }
+
+enum RoomState { ROOM_WAITING = 0; ROOM_DEALING = 1; ROOM_PLAYING = 2; ROOM_FINISHING = 3; ROOM_RESULT = 4; }
+
+enum PlayerConn { CONN_CONNECTED = 0; CONN_DISCONNECTED = 1; CONN_DROPPED = 2; }
+
+// ────────────────────────────────────────────────────────────
+// 커스텀 메시지 (선언 순서 = msgId index) — 회차 1: [1]~[6]
+// ────────────────────────────────────────────────────────────
+
+// [1] 룸 입장 직후 닉네임 등록·룸 스냅샷 요청 (C→S)
+message EnterRoomReq {
+  string nickname = 1;   // 게스트 닉네임(1~16자)
+}
+
+// [2] 대기실/룸 스냅샷 (S→C, 상태 변화 시)
+message RoomInfoNoti {
+  int64  roomId    = 1;
+  string roomCode  = 2;   // 6자리 표시용 코드
+  bool   isPublic  = 3;   // 빠른매칭으로 생성된 공개 방 여부
+  RoomState state  = 4;
+  int64  hostUserId= 5;
+  int32  maxPlayers= 6;   // 4 고정(스플렌더 상한)
+  repeated PlayerPublic players = 7;  // 좌석 순
+}
+
+// [3] 준비 상태 토글 (C→S)
+message PlayerReadyReq { bool ready = 1; }
+
+// [4] 호스트 게임 시작 요청 (C→S) — 인원/준비 검증은 서버
+message StartGameReq {}
+
+// [5] 게임 시작 알림 (S→C) — 대기실→인게임 화면 전환 트리거
+message GameStartedNoti {
+  int64 roomId       = 1;
+  int32 playerCount  = 2;
+  repeated int64 seatOrder = 3;  // 좌석순 userId (턴 순서)
+}
+
+// [6] 요청 거부 통보 (S→C, 요청자만) — 상태 불변
+message ActionRejectedNoti {
+  int32  errorCode  = 1;   // error-codes.md
+  string reason     = 2;   // 사람 읽는 사유(디버그/토스트)
+  string reqName    = 3;   // 거부된 요청 메시지명(예: "StartGameReq")
+}
+
+// ────────────────────────────────────────────────────────────
+// 공용 서브 메시지 (RoomInfoNoti 가 참조; 회차 1 필요분)
+//   회차 2 에서 CardView / NobleView 등을 파일 끝에 append 한다.
+// ────────────────────────────────────────────────────────────
+
+// 색별 토큰 수량
+message TokenAmount {
+  GemColor color  = 1;
+  int32    amount = 2;
+}
+
+// 플레이어 공개 상태 (회차 1 대기실 + 회차 2·3 인게임 공용 스키마)
+message PlayerPublic {
+  int64  userId       = 1;   // GameAnvil userId
+  string nickname     = 2;   // 1~16자
+  int32  seat         = 3;   // 좌석 순번(0-base, 턴 순서)
+  bool   isHost       = 4;
+  bool   isReady      = 5;   // 대기실 준비 여부
+  PlayerConn conn     = 6;   // 접속 상태
+  int32  prestige     = 7;   // 명성 점수(회차 2~)
+  repeated TokenAmount tokens    = 8;   // 보유 토큰(회차 2~)
+  repeated TokenAmount bonuses   = 9;   // 색별 보너스(회차 2~)
+  repeated int32 ownedCardIds    = 10;  // 구매 확정 카드 ID(회차 2~)
+  repeated int32 reservedCardIds = 11;  // 예약 카드 ID(회차 2~)
+  repeated int32 nobleIds        = 12;  // 획득 귀족 ID(회차 3~)
+  bool   mustDiscard  = 13;  // MUST_DISCARD 대상 여부(회차 2~)
+}
+
+// ════════════════════════════════════════════════════════════
+// 회차 2 append (append-only). 기존 메시지(위) 순서·필드 불변.
+//   문서(messages.md) 번호 7~12 이나, 회차 1 이 서브메시지 TokenAmount/PlayerPublic 를
+//   msgId 7·8 에 두었으므로 아래 신규 메시지의 실제 msgId 는 9~16 이다(append-only 유지).
+//   클라/서버가 동일 .proto 로 codegen 하므로 msgId 값은 투명하게 일치한다.
+// ════════════════════════════════════════════════════════════
+
+// [7] 인게임 전체 상태 스냅샷 (S→C, 상태 변화 시마다 1회 브로드캐스트)
+message GameStateNoti {
+  int64  roomId              = 1;
+  RoomState state            = 2;
+  int32  turnNumber          = 3;
+  int64  currentTurnUserId   = 4;
+  int64  turnDeadlineEpochMs = 5;   // 0이면 제한 없음(턴 타이머는 회차 3)
+  bool   finalRound          = 6;   // 회차 3에서 사용(회차 2는 항상 false)
+  repeated TokenAmount bank  = 7;   // 공용 토큰 더미(황금 포함)
+  repeated CardView boardCards = 8; // 공개 개발 카드(티어별 최대 4장)
+  repeated int32 deckCounts  = 9;   // [티어1, 티어2, 티어3] 잔여 덱 수
+  repeated NobleView nobles  = 10;  // 공개 귀족
+  repeated PlayerPublic players = 11;
+}
+
+// [8] 토큰 획득 (C→S)
+message TakeTokensReq {
+  TakeMode mode = 1;
+  repeated GemColor colors = 2;  // THREE_DIFFERENT: 서로 다른 색들 / TWO_SAME: 같은 색 1개
+}
+
+// [9] 개발 카드 예약 (C→S)
+message ReserveCardReq {
+  CardSource source = 1;  // BOARD(공개 카드) 또는 덱 상단
+  int32 cardId      = 2;  // BOARD일 때 대상 카드
+  Tier  deckTier    = 3;  // 덱 상단 예약일 때 티어(cardId=0)
+}
+
+// [10] 개발 카드 구매 (C→S)
+message PurchaseCardReq {
+  CardSource source = 1;   // BOARD 또는 RESERVED
+  int32 cardId      = 2;
+  repeated TokenAmount payment = 3;  // 색별 지불(황금 포함). 비우면 서버가 표준 지불(황금 최소)로 산정
+}
+
+// [11] 초과 토큰 반환 (C→S) — 10개 초과 시
+message DiscardTokensReq {
+  repeated TokenAmount tokens = 1;  // 반환할 토큰(합계 = 초과분)
+}
+
+// [12] 턴 전환 알림 (S→C, 턴 전환마다) — 경량 이벤트
+message TurnChangedNoti {
+  int32 turnNumber          = 1;
+  int64 currentTurnUserId   = 2;
+  int64 turnDeadlineEpochMs = 3;
+  bool  finalRound          = 4;
+}
+
+// ── 회차 2 서브 메시지 (GameStateNoti 참조) ──
+message CardView {
+  int32   cardId    = 1;
+  Tier    tier      = 2;
+  GemColor bonus    = 3;   // 제공 보너스 색
+  int32   prestige  = 4;   // 명성(0~5)
+  repeated TokenAmount cost = 5;  // 구매 비용(색별, 황금 제외)
+}
+
+message NobleView {
+  int32 nobleId   = 1;
+  int32 prestige  = 2;   // 항상 3
+  repeated TokenAmount requirement = 3;  // 색별 요구 보너스 수
+}
+
+// ════════════════════════════════════════════════════════════
+// 회차 3 append (append-only). 기존 메시지(위, msgId 1~16) 순서·필드 불변.
+//   문서(messages.md) 번호 13~16 이나, 실제 msgId 는 append 순서(17~21)다.
+//   클라/서버가 동일 .proto 로 codegen 하므로 msgId 값은 투명하게 일치한다.
+// ════════════════════════════════════════════════════════════
+
+// [13] 귀족 방문 획득 (S→C, 이벤트) — PurchaseCard 성공 시 GameStateNoti 보다 먼저 발행
+message NobleVisitNoti {
+  int64 userId  = 1;
+  int32 nobleId = 2;
+}
+
+// [14] 플레이어 접속 상태 변화 (S→C)
+message PlayerConnectionNoti {
+  int64 userId       = 1;
+  PlayerConn conn    = 2;
+  int64 reconnectDeadlineEpochMs = 3;  // DISCONNECTED일 때 재접속 마감시각(0이면 미사용)
+}
+
+// [15] 게임 종료 (S→C): 승자·순위·최종 점수·종료 사유
+message GameOverNoti {
+  repeated ResultRow ranking = 1;  // 순위 정렬(1위부터)
+  string reason = 2;               // "PRESTIGE_15" / "OPPONENTS_LEFT"
+}
+
+// [16] 결과 화면에서 대기실 복귀(다시 하기) (C→S)
+message RematchReq {}
+
+// ── 회차 3 서브 메시지 (GameOverNoti 참조) ──
+message ResultRow {
+  int64  userId     = 1;
+  string nickname   = 2;
+  int32  rank       = 3;   // 1=승, 공동승은 동일 rank
+  int32  prestige   = 4;
+  int32  ownedCards = 5;   // 동점 타이브레이크 표시(구매 확정 카드 수)
+  bool   isWinner   = 6;
+}

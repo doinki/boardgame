@@ -1,0 +1,66 @@
+// GameAnvil server-test (GameHammer V2) build script — 회차 1 로비/매칭 테스트
+//
+// GameHammer V2 (vthread + Netty 직선 흐름). V1 의 Scenario DSL / Tester.Builder 는 폐기됨.
+//   좌표: com.nhn.gamehammer:gamehammer:2.2.0-v20260722-jdk25 (사내 Nexus releases). JDK 25 필수.
+//   - protobuf-java 4.34.1 (gamehammer V2 정합). 서버 protoc(4.28.3)와 wire 호환(proto3 안정).
+//   - API 는 실제 jar introspection(javap) + KB 로 확인해 작성(추측 없음).
+//
+// proto 는 server 와 동일한 단일 SSOT(server/src/main/proto/protocol.proto)를 srcDir 로 공유한다.
+plugins {
+    id 'java'
+    id 'com.google.protobuf' version '0.9.4'
+}
+
+group = 'com.nhn.boardgame.splendor.test'
+version = '0.1.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+    // GameHammer V2 아티팩트(사내 Nexus releases). transitive(netty/protobuf/jackson)는 Central.
+    maven { url 'https://nexus.nhnent.com/content/repositories/releases/' }
+    mavenLocal()
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+
+// proto SSOT 공유: server 프로젝트의 protocol.proto 를 그대로 컴파일해 생성 클래스를 공유한다.
+// (test 프로젝트 로컬 src/main/proto 는 비어 있으므로 중복 없음)
+sourceSets {
+    main {
+        proto {
+            srcDir '../server/src/main/proto'
+        }
+    }
+}
+
+protobuf {
+    // gamehammer V2 런타임(protobuf-java 4.34.1)과 gencode 정합.
+    protoc { artifact = 'com.google.protobuf:protoc:4.34.1' }
+}
+
+dependencies {
+    // 생성된 proto 클래스(SplendorProtocol) 컴파일용.
+    // gamehammer V2 가 protobuf-java 4.34.1 을 transitive 로 가져오지만, main 소스셋(proto 생성물)
+    // 에서 필요하므로 동일 버전을 명시 의존한다.
+    implementation 'com.google.protobuf:protobuf-java:4.34.1'
+
+    // GameHammer 테스트/부하 클라이언트 (Central 공개 최신본).
+    testImplementation 'com.nhn.gamehammer:gamehammer:2.2.0-v20260722-jdk25'
+
+    testImplementation platform('org.junit:junit-bom:5.10.0')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        showStandardStreams = true
+    }
+    // 서버(127.0.0.1:18200)가 떠 있어야 실제 통과. 미기동 시 connect 단계에서 실패한다.
+    systemProperty 'splendor.test.host', System.getProperty('splendor.test.host', '127.0.0.1')
+    systemProperty 'splendor.test.port', System.getProperty('splendor.test.port', '18200')
+}

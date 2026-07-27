@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Loader2, RefreshCw } from "lucide-react";
+import { PlayMenu } from "@/components/games/splendor/play-menu";
+import { MatchmakingOverlay } from "@/components/games/splendor/matchmaking-overlay";
+import { RoomWaiting } from "@/components/games/splendor/room-waiting";
+import { GamePlaceholder } from "@/components/games/splendor/game-placeholder";
+import { GameBoard, isGameReady } from "@/components/games/splendor/game-board";
+import { ResultScreen } from "@/components/games/splendor/result-screen";
+import { Gem } from "@/components/gem";
+import { Button } from "@/components/ui/button";
+import { useNet } from "@/net/session-context";
+import { NetError } from "@/net";
+import { loadNickname, saveNickname } from "@/net/session-storage";
+import { gameStore, useGameStore } from "@/store/game-store";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/games/splendor")({ component: SplendorSession });
+
+function reportError(err: unknown, fallback: string) {
+  const msg = err instanceof NetError ? err.message : fallback;
+  toast.error("오류", { description: msg });
+}
+
+function SplendorSession() {
+  const navigate = useNavigate();
+  const client = useNet();
+
+  const phase = useGameStore((s) => s.phase);
+  const connection = useGameStore((s) => s.connection);
+  const room = useGameStore((s) => s.room);
+  const game = useGameStore((s) => s.game);
+  const result = useGameStore((s) => s.result);
+  const nickname = useGameStore((s) => s.nickname);
+  const myUserId = useGameStore((s) => s.myUserId);
+
+  const [busy, setBusy] = useState(false);
+  const bootstrapped = useRef(false);
+
+  const bootstrap = useCallback(async (nick: string) => {
+    try {
+      saveNickname(nick); // F5 복원용 세션 지속(guestId 는 어댑터가 sessionStorage 로 지속)
+      gameStore.setPhase("connecting");
+      // 로그인 성공 시 `loggedIn` 이벤트 핸들러(session-context)가 복귀 분기로 phase 를 정한다:
+      // matching→매칭대기, rejoinRoom→스냅샷 대기(이후 RoomInfo/GameState 가 화면 결정), 그 외→lobby.
+      await client.connectAndLogin(nick);
+    } catch (err) {
+      gameStore.setConnection("error");
+      reportError(err, "서버 연결에 실패했습니다.");
+    }
+  }, [client]);
+
+  // 진입: 닉네임이 store 에 없으면 sessionStorage(F5 복원)에서 복구. 그래도 없으면 로비로.
+  useEffect(() => {
+    if (bootstrapped.current) return;
+    let nick = nickname;
+    if (!nick) {
+      const saved = loadNickname();
+      if (saved) {
+        nick = saved;
+        gameStore.setNickname(saved); // F5 복원: 저장된 닉네임으로 자동 재로그인
+      }
+    }
+    if (!nick) {
+      navigate({ to: "/" });
+      return;
+    }
+    bootstrapped.current = true;
+    void bootstrap(nick);
+  }, [nickname, navigate, bootstrap]);
+
+  // 복원 폴백은 **신호 기반이 1차**다:
+  //  - 복원할 게 없으면(비-rejoin) loggedIn 핸들러가 즉시 phase=lobby (여기서 대기 안 함).
+  //  - rejoin/matching 이면 서버 onRejoinRoom 스냅샷을 기다린다(실측 ~8~10s). 단조 가드가 도착 시 확정.
+  //  - rejoin 연결이 실패/끊기면 onDisconnect/onSessionClose → connection="error" → 아래 에러 화면(재시도).
+  // 최후 백스톱은 **관대하게(30s)** — 연결은 살아있는데 스냅샷이 끝내 안 오는 드문 경우만 로비로.
+  //   (정상 ~10s 복원을 절대 가로채지 않도록 3배 여유. 고정 5s 폴백이 회귀를 유발했던 문제 교정.)
+  useEffect(() => {
+    if (phase !== "connecting" || connection !== "connected") return;
+    const id = setTimeout(() => {
+      if (gameStore.getState().phase === "connecting") {
+        toast.error("세션 복원 지연", {
+          description: "진행 중인 게임을 불러오지 못했습니다. 로비로 이동합니다.",
+        });
+        navigate({ to: "/" });
+      }
+    }, 30000);
+    return () => clearTimeout(id);
+  }, [phase, connection, navigate]);
+
+  // ── 액션 ─────────────────────────────────────────────
+  const withBusy = useCallback(
+    async (fn: () => Promise<void>, fallback: string) => {
+      setBusy(true);
+      try {
+        await fn();
+      } catch (err) {
+        reportError(err, fallback);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const onQuickMatch = useCallback(() => {
+    gameStore.setMatching(true);
+    gameStore.setPhase("matchmaking");
+    void withBusy(() => client.quickMatch(), "매칭을 시작할 수 없습니다.");
+  }, [client, withBusy]);
+
+  const onCancelMatch = useCallback(() => {
+    void withBusy(async () => {
+      await client.cancelMatch();
+      gameStore.setMatching(false);
+      gameStore.setPhase("lobby");
+    }, "매칭 취소에 실패했습니다.");
+  }, [client, withBusy]);
+
+  const onCreateRoom = useCallback(() => {
+    void withBusy(async () => {
+      await client.createRoom();
+    }, "방을 만들 수 없습니다.");
+  }, [client, withBusy]);
+
+  const onJoinByCode = useCallback(
+    (code: string) => {
+      void withBusy(() => client.joinRoomByCode(code), "방에 입장할 수 없습니다.");
+    },
+    [client, withBusy],
+  );
+
+  const onToggleReady = useCallback(
+    (ready: boolean) => {
+      void withBusy(() => client.toggleReady(ready), "준비 상태를 바꿀 수 없습니다.");
+    },
+    [client, withBusy],
+  );
+
+  const onStart = useCallback(() => {
+    void withBusy(() => client.startGame(), "게임을 시작할 수 없습니다.");
+  }, [client, withBusy]);
+
+  const onLeave = useCallback(() => {
+    void withBusy(() => client.leaveRoom(), "방을 나갈 수 없습니다.");
+  }, [client, withBusy]);
+
+  const onRematch = useCallback(() => {
+    void withBusy(() => client.rematch(), "다시 시작할 수 없습니다.");
+  }, [client, withBusy]);
+
+  // ── 렌더 ─────────────────────────────────────────────
+  const content = () => {
+    if (!nickname) return <Centered>로비로 이동 중…</Centered>;
+
+    if (connection === "error") {
+      return (
+        <Centered>
+          <div className="flex flex-col items-center gap-4 text-center">
+            <p className="text-sm text-muted-foreground">서버에 연결하지 못했습니다.</p>
+            <Button
+              onClick={() => {
+                gameStore.setConnection("idle");
+                void bootstrap(nickname || loadNickname() || "");
+              }}
+            >
+              <RefreshCw className="size-4" />
+              다시 시도
+            </Button>
+          </div>
+        </Centered>
+      );
+    }
+
+    if (phase === "connecting" || connection === "connecting") {
+      return (
+        <Centered>
+          <div className="flex flex-col items-center gap-4">
+            <div className="flex gap-2">
+              {(["emerald", "sapphire", "ruby"] as const).map((g) => (
+                <Gem key={g} color={g} size="md" />
+              ))}
+            </div>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              {connection === "connected" ? "세션 복원 중…" : "서버에 연결하는 중…"}
+            </p>
+          </div>
+        </Centered>
+      );
+    }
+
+    if (phase === "matchmaking") {
+      return <MatchmakingOverlay onCancel={onCancelMatch} busy={busy} />;
+    }
+
+    if (phase === "room" && room) {
+      return (
+        <RoomWaiting
+          room={room}
+          myUserId={myUserId}
+          busy={busy}
+          onToggleReady={onToggleReady}
+          onStart={onStart}
+          onLeave={onLeave}
+        />
+      );
+    }
+
+    if (phase === "result" && result) {
+      return (
+        <ResultScreen
+          result={result}
+          myUserId={myUserId}
+          busy={busy}
+          onRematch={onRematch}
+          onLeave={onLeave}
+        />
+      );
+    }
+
+    if (phase === "playing" || phase === "result") {
+      // GameStateNoti 스냅샷 도착 전(딜 진행 중)이면 준비 화면
+      if (!isGameReady(game)) return <GamePlaceholder room={room} onLeave={onLeave} />;
+      return <GameBoard onLeave={onLeave} />;
+    }
+
+    // phase === "lobby"
+    return (
+      <PlayMenu
+        onQuickMatch={onQuickMatch}
+        onCreateRoom={onCreateRoom}
+        onJoinByCode={onJoinByCode}
+        busy={busy}
+      />
+    );
+  };
+
+  return (
+    <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-4 py-12 sm:px-6">
+      {content()}
+    </main>
+  );
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-1 items-center justify-center">{children}</div>;
+}
