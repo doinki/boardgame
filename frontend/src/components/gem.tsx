@@ -1,7 +1,8 @@
 import { cn } from "@/lib/utils";
 import type { GemColorName } from "@/store/types";
 
-const GEM_VAR: Record<GemColorName, string> = {
+/** 젬 색 → Tailwind 테마 CSS 변수 (SVG fill/color 에도 사용) */
+export const GEM_VAR: Record<GemColorName, string> = {
   emerald: "var(--gem-emerald)",
   sapphire: "var(--gem-sapphire)",
   ruby: "var(--gem-ruby)",
