@@ -2,5 +2,16 @@
   "env": {
     "CLAUDE_CODE_FORK_SUBAGENT": "1",
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "enabledPlugins": {
+    "gameanvil-kit@gameanvil": true
+  },
+  "extraKnownMarketplaces": {
+    "gameanvil": {
+      "source": {
+        "source": "git",
+        "url": "https://github.nhnent.com/game-server-engine/gameanvil-ai-plugin.git"
+      }
+    }
   }
 }
