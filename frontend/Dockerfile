@@ -58,6 +58,8 @@ ENV NODE_ENV=production \
 # node_modules 를 넣지 않는다 — docker/serve.mjs 는 Node 내장 모듈만 쓴다.
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/docker/serve.mjs ./docker/serve.mjs
+COPY --from=build --chown=node:node /app/package.json ./package.json
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
 
 EXPOSE 3000
 USER node
