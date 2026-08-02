@@ -41,6 +41,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      additional_contexts:
+        carddata: ./server/src/main/java/com/nhn/boardgame/splendor/game
       args:
         # ⚠️ VITE_* 는 **빌드 타임 치환**이다. 아래 값이 번들에 인라인되므로
         #    도메인이 바뀌면 반드시 이미지를 다시 빌드해야 한다.
