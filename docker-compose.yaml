@@ -2,7 +2,7 @@
 #
 # 컨테이너 2개로 나눈다(단일 컨테이너로 합치지 않는다):
 #   gameanvil  JDK 25 런타임 · 상태를 들고 있는 게임 서버(룸/유저/턴 타이머)
-#   frontend   Node 24 런타임 · SSR + 정적 에셋
+#   frontend   nginx · 정적 SPA + 에셋
 # 런타임·수명·재기동 주기가 서로 다르고, 한쪽만 재시작해야 하는 일이 실제로 잦다.
 #
 # 공개 노출은 **호스트의 nginx 가 담당**한다. 두 서비스 모두 127.0.0.1 에만 바인딩해
@@ -52,11 +52,6 @@ services:
         SKIP_POKEMON_ASSETS: ${SKIP_POKEMON_ASSETS:-0}
     image: boardgame-salon/frontend:${IMAGE_TAG:-latest}
     restart: unless-stopped
-    environment:
-      TZ: ${TZ:-Asia/Seoul}
-      NODE_ENV: production
-      PORT: 3000
-      HOST: 0.0.0.0
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:

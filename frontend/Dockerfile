@@ -47,25 +47,14 @@ ENV VITE_GA_HOST=${VITE_GA_HOST} \
 RUN pnpm build
 
 ###############################################################################
-# 2) 런타임 스테이지 — 빌드 산출물 + 의존성 0 어댑터만
+# 2) 런타임 스테이지 — SPA shell + 정적 에셋만 nginx로 서비스
 ###############################################################################
-FROM node:24-bookworm-slim AS runtime
-WORKDIR /app
-ENV NODE_ENV=production \
-    PORT=3000 \
-    HOST=0.0.0.0
+FROM nginx:alpine AS runtime
 
-# node_modules 를 넣지 않는다 — docker/serve.mjs 는 Node 내장 모듈만 쓴다.
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/docker/serve.mjs ./docker/serve.mjs
-COPY --from=build --chown=node:node /app/package.json ./package.json
-COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/client /usr/share/nginx/html
 
 EXPOSE 3000
-USER node
-
-# 컨테이너 내부 헬스체크(nginx 가 아니라 compose 가 본다)
+# 컨테이너 내부 헬스체크
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-
-CMD ["node", "docker/serve.mjs"]
+  CMD wget -q --spider http://127.0.0.1:3000/ || exit 1

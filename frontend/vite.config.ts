@@ -22,7 +22,19 @@ const config = defineConfig({
   // host: true → 0.0.0.0 바인딩(같은 네트워크의 다른 기기에서 접근 가능).
   server: { host: true, port: 3000 },
   preview: { host: true, port: 3000 },
-  plugins: [devtools(), tailwindcss(), tanstackStart(), viteReact()],
+  plugins: [
+    devtools(),
+    tailwindcss(),
+    tanstackStart({
+      spa: {
+        enabled: true,
+        // nginx가 루트와 모든 client-side route의 fallback으로 바로 사용할 파일.
+        // TanStack Start는 SPA shell outputPath에 `.html`을 붙인다.
+        prerender: { outputPath: "/index" },
+      },
+    }),
+    viteReact(),
+  ],
 });
 
 export default config;

@@ -45,7 +45,7 @@ pnpm dev          # → http://localhost:3000
 
 ## 실행 (프로덕션 모드)
 
-웹 클라이언트를 빌드한 뒤 SSR 프로덕션 서버로 서빙합니다.
+웹 클라이언트를 정적 SPA로 빌드한 뒤 서빙합니다.
 
 ```bash
 # 1) 서버 (개발 모드와 동일하게 상시 기동)
@@ -55,13 +55,14 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./gradl
 # 2) 웹 클라이언트 — 빌드 후 프로덕션 서빙
 cd frontend
 pnpm install
-pnpm build        # dist/ 생성 (client + SSR server)
-pnpm preview      # 프로덕션 서버 → http://localhost:3000 (SSR)
+pnpm build        # dist/client/index.html + 해시 정적 에셋 생성 및 무결성 검사
+pnpm preview      # 로컬 확인 → http://localhost:3000
 ```
 
-- 산출물: `frontend/dist/client/`(정적 자산) + `frontend/dist/server/server.js`(SSR 엔트리).
-- `pnpm preview`는 빌드된 SSR 앱을 `0.0.0.0:3000`에 서빙합니다(아래 LAN 접근 참고).
-- 고급 배포(별도 Node 런타임/리버스 프록시)를 원하면 `dist/server/server.js`(fetch 핸들러 default export)를 직접 구동하세요.
+- 런타임 산출물은 `frontend/dist/client/` 하나이며 `index.html`과 그 HTML이 참조하는
+  CSS/JS가 같은 빌드에서 생성됩니다.
+- 빌드 마지막에 `index.html`의 `/assets/*` 참조를 검사하므로 파일이 하나라도 없으면 빌드가 실패합니다.
+- 프로덕션 컨테이너는 Node/SSR 서버 없이 nginx가 이 디렉터리를 직접 서빙합니다.
 
 ---
 
@@ -73,11 +74,11 @@ pnpm preview      # 프로덕션 서버 → http://localhost:3000 (SSR)
 |---|---|
 | `docker-compose.yaml` | 두 서비스 정의 |
 | `server/Dockerfile` | JDK 25 빌드 → JRE 25 런타임 (`bootJar` 단일 jar) |
-| `frontend/Dockerfile` | Node 24 빌드 → 런타임 (SSR + 정적) |
-| `frontend/docker/serve.mjs` | SSR 어댑터 (의존성 0) |
+| `frontend/Dockerfile` | Node 24 빌드 → nginx Alpine 정적 런타임 |
+| `frontend/docker/nginx.conf` | SPA fallback + 정적 에셋 캐시 정책 |
 | `.env.example` | 환경변수 템플릿 → `.env` 로 복사해 사용 |
 
-**컨테이너를 2개로 나눈 이유**: 런타임이 다르고(JDK vs Node), 재기동 주기가 다르며, 게임 서버는 룸·턴 타이머 같은 **상태를 들고 있어** 프론트 배포 때 함께 내려가면 진행 중인 게임이 끊깁니다.
+**컨테이너를 2개로 나눈 이유**: 런타임이 다르고(JDK vs nginx), 재기동 주기가 다르며, 게임 서버는 룸·턴 타이머 같은 **상태를 들고 있어** 프론트 배포 때 함께 내려가면 진행 중인 게임이 끊깁니다.
 
 ### 실행
 
@@ -91,7 +92,7 @@ docker compose logs -f gameanvil     # "All nodes are ready!!" 확인
 
 | 서비스 | 호스트 포트 | 용도 |
 |---|---|---|
-| `frontend` | 3000 | SSR + 정적 에셋 |
+| `frontend` | 3000 | nginx 정적 SPA + 에셋 |
 | `gameanvil` | 18300 | 브라우저용 WebSocket |
 | `gameanvil` | 18200 | 네이티브 TCP (GameHammer 통합테스트용, 운영 불필요) |
 
@@ -134,7 +135,7 @@ location /gameAnvil {
     proxy_buffering off;    # 버퍼링하면 턴 갱신이 지연됩니다
 }
 
-# 프론트엔드 (SSR + 정적)
+# 프론트엔드 (nginx 정적 SPA)
 location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
@@ -142,10 +143,6 @@ location / {
     proxy_set_header Host              $host;
     proxy_set_header X-Real-IP         $remote_addr;
     proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-
-    # SSR 어댑터가 이 두 헤더로 공개 URL 을 재구성합니다
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host  $host;
 
     proxy_set_header Connection "";    # upstream keepalive
 }
