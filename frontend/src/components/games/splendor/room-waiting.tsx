@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Check, Copy, Crown, Loader2, LogOut, Play } from "lucide-react";
+import { Check, Copy, Crown, Loader2, LogOut, Play, Zap } from "lucide-react";
 import { UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,12 @@ interface RoomWaitingProps {
 }
 
 /** screen-006-room-waiting: 대기실 (플레이어·준비·호스트 시작·코드)
- *  - 공유 코드: 비공개 방은 joinCode(클라 생성 코드), 공개 방은 roomCode(서버 표시 식별자).
+ *  - **공유 코드는 비공개 방에만 있다.** 비공개 방의 `joinCode` 는 클라가 만들어
+ *    `namedRoom` 의 방 이름으로 쓴 6자라, 다른 유저가 같은 이름으로 입장하면 그 방에 합류한다.
+ *  - **공개(빠른 매칭) 방의 `roomCode` 는 서버가 roomId 로 만든 표시용 식별자일 뿐이다.**
+ *    이 값을 "코드로 입장"에 넣으면 합류가 아니라 **같은 이름의 새 방이 생성**되고 입력한
+ *    사람이 그 방의 호스트가 된다(오케스트레이터 실측: 표시 코드 `0000S2` → 새 PRIVATE 방).
+ *    그래서 공개 방에서는 **코드·복사 버튼을 노출하지 않는다** — 초대 가능한 것처럼 보이면 안 된다.
  *  - "전원 준비" = 호스트 제외 전원 준비. 호스트=시작 버튼, 비호스트=준비 토글. */
 export function RoomWaiting({
   room,
@@ -39,7 +44,7 @@ export function RoomWaiting({
   const guestsAllReady = guests.length > 0 && guests.every((p) => p.isReady);
   const canStart = isHost && count >= 2 && count <= room.maxPlayers && guestsAllReady;
 
-  // 비공개 방: 클라 공유 코드(joinCode). 공개 방: 서버 표시 식별자(roomCode).
+  // 비공개 방에만 공유 가능한 코드가 있다(joinCode = namedRoom 이름). 공개 방은 null.
   const isPrivate = room.joinCode != null;
   const shareCode = room.joinCode ?? room.roomCode;
 
@@ -53,12 +58,11 @@ export function RoomWaiting({
   // 복사: secure context 가 아니면(LAN IP 접속 등) navigator.clipboard 가 없으므로
   // execCommand 폴백 → 그래도 안 되면 코드 텍스트를 선택해 주고 직접 복사 안내(useCopyToClipboard).
   // 클릭 핸들러에서 동기 호출해야 사용자 제스처 컨텍스트가 유지된다(await 뒤 호출 금지).
+  // 비공개 방에서만 도달한다(공개 방에는 복사 버튼 자체가 없다).
   function copyCode() {
     void copy(shareCode, codeRef.current).then((result) => {
       if (result === "copied") {
-        toast.success(isPrivate ? "방 코드를 복사했습니다" : "방 ID를 복사했습니다", {
-          description: shareCode,
-        });
+        toast.success("방 코드를 복사했습니다", { description: shareCode });
       }
       // "manual" 은 토스트 대신 코드 자동 선택 + 아래 안내 문구로 처리(실행 가능한 상태 제공)
     });
@@ -77,43 +81,66 @@ export function RoomWaiting({
               {isPrivate ? "PRIVATE" : "PUBLIC"}
             </Badge>
           </div>
-          <button
-            type="button"
-            onClick={copyCode}
-            className="group mt-1 flex items-center gap-2"
-            title={isPrivate ? "방 코드 복사" : "방 ID 복사"}
-          >
-            <span
-              ref={codeRef}
-              className="text-gilt font-mono text-3xl font-semibold tracking-[0.3em] select-all"
-            >
-              {shareCode}
-            </span>
-            {/* 아이콘/라벨 폭 고정 → "복사 → 복사됨" 전환에도 layout shift 없음 */}
-            <span className="inline-flex w-[4.5rem] shrink-0 items-center gap-1 text-xs">
-              {copyState === "copied" ? (
-                <Check className="size-4 shrink-0 text-emerald-400" />
-              ) : (
-                <Copy className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-gold" />
-              )}
-              <span
-                className={cn(
-                  "tabular-nums",
-                  copyState === "copied" ? "text-emerald-400" : "text-muted-foreground",
-                )}
+          {isPrivate ? (
+            <>
+              <button
+                type="button"
+                onClick={copyCode}
+                className="group mt-1 flex items-center gap-2"
+                title="방 코드 복사"
               >
-                {copyState === "copied" ? "복사됨" : copyState === "manual" ? "선택됨" : "복사"}
-              </span>
-            </span>
-          </button>
-          {/* 안내 문구: 높이 고정(한 줄) → 상태가 바뀌어도 아래 요소가 밀리지 않음 */}
-          <p className="mt-1 h-4 text-xs leading-4 text-muted-foreground">
-            {copyState === "manual"
-              ? "자동 복사가 차단된 환경입니다 — 선택된 코드를 ⌘/Ctrl+C 로 복사하세요."
-              : isPrivate
-                ? "이 코드를 친구에게 공유하세요."
-                : "빠른 매칭으로 배정된 방입니다."}
-          </p>
+                <span
+                  ref={codeRef}
+                  className="text-gilt font-mono text-3xl font-semibold tracking-[0.3em] select-all"
+                >
+                  {shareCode}
+                </span>
+                {/* 아이콘/라벨 폭 고정 → "복사 → 복사됨" 전환에도 layout shift 없음 */}
+                <span className="inline-flex w-[4.5rem] shrink-0 items-center gap-1 text-xs">
+                  {copyState === "copied" ? (
+                    <Check className="size-4 shrink-0 text-emerald-400" />
+                  ) : (
+                    <Copy className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-gold" />
+                  )}
+                  <span
+                    className={cn(
+                      "tabular-nums",
+                      copyState === "copied" ? "text-emerald-400" : "text-muted-foreground",
+                    )}
+                  >
+                    {copyState === "copied" ? "복사됨" : copyState === "manual" ? "선택됨" : "복사"}
+                  </span>
+                </span>
+              </button>
+              {/* 안내 문구: 높이 고정(한 줄) → 상태가 바뀌어도 아래 요소가 밀리지 않음 */}
+              <p className="mt-1 h-4 text-xs leading-4 text-muted-foreground">
+                {copyState === "manual"
+                  ? "자동 복사가 차단된 환경입니다 — 선택된 코드를 ⌘/Ctrl+C 로 복사하세요."
+                  : "이 코드를 친구에게 공유하세요."}
+              </p>
+            </>
+          ) : (
+            /* 공개(빠른 매칭) 방 — 초대에 쓸 수 있는 코드가 없다.
+               roomCode 는 서버 표시용이라 "코드로 입장"에 넣으면 합류가 아니라 새 방이 생긴다.
+               그래서 복사 가능한 큰 코드 대신, 초대용이 아님이 분명한 작은 방 번호만 남긴다. */
+            <>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-gilt flex items-center gap-2 text-2xl font-semibold">
+                  <Zap className="size-5 shrink-0 text-gold" aria-hidden />
+                  빠른 매칭 방
+                </span>
+                <span
+                  className="font-mono text-[11px] text-muted-foreground/70 select-none"
+                  title="서버가 붙인 방 번호입니다. 초대 코드가 아닙니다."
+                >
+                  #{room.roomCode}
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-4 text-muted-foreground">
+                이 방은 코드로 초대할 수 없습니다 — 친구와 함께하려면 <b className="font-medium text-foreground/80">방 만들기</b>로 비공개 방을 여세요.
+              </p>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <span className="text-2xl font-semibold tabular-nums">{count}</span>

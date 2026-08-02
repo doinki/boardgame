@@ -13,9 +13,10 @@ import {
   PokemonBackdrop,
   skinByDex,
 } from "@/components/games/splendor/pokemon-art";
+import { ReconnectNotice } from "@/components/games/splendor/reconnect-notice";
 import { Gem } from "@/components/gem";
 import { Button } from "@/components/ui/button";
-import { useNet } from "@/net/session-context";
+import { useNet, useReconnect } from "@/net/session-context";
 import { NetError } from "@/net";
 import { loadName, saveName } from "@/net/identity";
 import type { DisconnectReason } from "@/net/types";
@@ -65,6 +66,7 @@ function reportError(err: unknown, fallback: string) {
 function SplendorSession() {
   const navigate = useNavigate();
   const client = useNet();
+  const reconnectController = useReconnect();
 
   const phase = useGameStore((s) => s.phase);
   const connection = useGameStore((s) => s.connection);
@@ -74,6 +76,7 @@ function SplendorSession() {
   const nickname = useGameStore((s) => s.nickname);
   const myUserId = useGameStore((s) => s.myUserId);
   const disconnectReason = useGameStore((s) => s.disconnectReason);
+  const reconnect = useGameStore((s) => s.reconnect);
 
   const [busy, setBusy] = useState(false);
   const bootstrapped = useRef(false);
@@ -82,6 +85,8 @@ function SplendorSession() {
     try {
       saveName(nick); // 이름 지속(계정 uuid 는 어댑터가 localStorage 로 지속)
       gameStore.setPhase("connecting");
+      // 수동 접속은 자동 재연결 루프보다 우선한다 — 대기 타이머가 남아 있으면 겹친다.
+      reconnectController.stop();
       // 로그인 성공 시 `loggedIn` 이벤트 핸들러(session-context)가 복귀 분기로 phase 를 정한다:
       // matching→매칭대기, rejoinRoom→스냅샷 대기(이후 RoomInfo/GameState 가 화면 결정), 그 외→lobby.
       await client.connectAndLogin(nick);
@@ -89,7 +94,15 @@ function SplendorSession() {
       gameStore.setConnection("error");
       reportError(err, "서버 연결에 실패했습니다.");
     }
-  }, [client]);
+  }, [client, reconnectController]);
+
+  // 이 화면을 벗어나면(로비 이동·언마운트) 자동 재연결을 취소한다 —
+  // 사용자가 떠난 세션을 백그라운드에서 되살리면 다른 탭을 쫓아낼 수도 있다.
+  useEffect(() => {
+    return () => {
+      reconnectController.stop();
+    };
+  }, [reconnectController]);
 
   // 진입: 닉네임이 store 에 없으면 sessionStorage(F5 복원)에서 복구. 그래도 없으면 로비로.
   useEffect(() => {
@@ -193,6 +206,24 @@ function SplendorSession() {
   // ── 렌더 ─────────────────────────────────────────────
   const content = () => {
     if (!nickname) return <Centered>로비로 이동 중…</Centered>;
+
+    // 끊겼지만 **자동 재연결이 돌고 있으면** 실패 화면 대신 진행 상황을 보여준다.
+    // 짧은 끊김은 사용자가 아무것도 하지 않아도 복구되므로, 곧바로 실패를 선언하면
+    // 사용자가 방을 포기하거나 새로고침해서 오히려 복구를 방해한다.
+    if (connection === "error" && reconnect?.active) {
+      return (
+        <Centered>
+          <ReconnectNotice
+            status={reconnect}
+            onRetryNow={() => reconnectController.retryNow()}
+            onLeave={() => {
+              reconnectController.stop();
+              navigate({ to: "/" });
+            }}
+          />
+        </Centered>
+      );
+    }
 
     if (connection === "error") {
       const notice = disconnectMessage(disconnectReason);

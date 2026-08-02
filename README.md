@@ -65,6 +65,118 @@ pnpm preview      # 프로덕션 서버 → http://localhost:3000 (SSR)
 
 ---
 
+## Docker 배포 (프로덕션)
+
+### 구성 파일
+
+| 파일 | 역할 |
+|---|---|
+| `docker-compose.yaml` | 두 서비스 정의 |
+| `server/Dockerfile` | JDK 25 빌드 → JRE 25 런타임 (`bootJar` 단일 jar) |
+| `frontend/Dockerfile` | Node 24 빌드 → 런타임 (SSR + 정적) |
+| `frontend/docker/serve.mjs` | SSR 어댑터 (의존성 0) |
+| `.env.example` | 환경변수 템플릿 → `.env` 로 복사해 사용 |
+
+**컨테이너를 2개로 나눈 이유**: 런타임이 다르고(JDK vs Node), 재기동 주기가 다르며, 게임 서버는 룸·턴 타이머 같은 **상태를 들고 있어** 프론트 배포 때 함께 내려가면 진행 중인 게임이 끊깁니다.
+
+### 실행
+
+```bash
+cp .env.example .env     # 값 확인·수정 (특히 VITE_GA_WS_URL)
+docker compose up -d --build
+docker compose logs -f gameanvil     # "All nodes are ready!!" 확인
+```
+
+두 서비스는 **`127.0.0.1` 에만 바인딩**됩니다. 외부 노출은 리버스 프록시(nginx)가 담당합니다.
+
+| 서비스 | 호스트 포트 | 용도 |
+|---|---|---|
+| `frontend` | 3000 | SSR + 정적 에셋 |
+| `gameanvil` | 18300 | 브라우저용 WebSocket |
+| `gameanvil` | 18200 | 네이티브 TCP (GameHammer 통합테스트용, 운영 불필요) |
+
+---
+
+### nginx 설정 방법
+
+이미 nginx 를 운영 중이라면 **기존 `server` 블록에 아래 두 `location` 을 추가**하면 됩니다. 별도 설정 파일은 저장소에 두지 않습니다(환경마다 TLS·도메인·기존 설정이 달라 그대로 쓸 수 없기 때문).
+
+**1) WebSocket Upgrade 매핑** — `http` 블록에 **한 번만** 선언합니다. 이미 있으면 중복 선언하지 마세요.
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+```
+
+**2) 두 개의 `location`** — 순서가 중요합니다. `/gameAnvil` 이 `/` 보다 먼저 와야 합니다.
+
+```nginx
+# GameAnvil WebSocket — 커넥터가 접속하는 경로
+location /gameAnvil {
+    proxy_pass http://127.0.0.1:18300;
+    proxy_http_version 1.1;
+
+    # ⚠️ 이 두 헤더가 없으면 WebSocket 이 조용히 실패합니다
+    proxy_set_header Upgrade    $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # ⚠️ 게임 세션은 입력이 없어도 길게 유지됩니다. 기본 60s 면 대기 중 끊깁니다.
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+
+    proxy_buffering off;    # 버퍼링하면 턴 갱신이 지연됩니다
+}
+
+# 프론트엔드 (SSR + 정적)
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+
+    # SSR 어댑터가 이 두 헤더로 공개 URL 을 재구성합니다
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host  $host;
+
+    proxy_set_header Connection "";    # upstream keepalive
+}
+```
+
+#### 왜 이렇게 하는가
+
+- **경로 기반 프록시(`/gameAnvil`)를 쓰는 이유**: GameAnvil 포트(18300)를 외부에 직접 열지 않아도 되고, TLS 종료를 nginx 한 곳에서 처리할 수 있습니다. 경로 `/gameAnvil` 은 **커넥터가 자동으로 붙입니다** — 클라이언트 설정에는 경로를 넣지 마세요.
+- **HTTPS 라면 `VITE_GA_WS_URL` 이 반드시 `wss://` 여야 합니다.** `https://` 페이지에서 `ws://` 접속은 브라우저가 **mixed content 로 차단**합니다.
+- **포트를 붙이지 않습니다.** `.env` 에 `VITE_GA_WS_URL=wss://example.com` 처럼 도메인만 적으면 됩니다. 내부적으로 스킴 기본 포트(443)가 채워지지만 브라우저 URL 파서가 이를 제거하므로, 실제로 여는 소켓은 `wss://example.com/gameAnvil` 이 됩니다.
+
+#### 자주 겪는 문제
+
+| 증상 | 원인 |
+|---|---|
+| 페이지는 뜨는데 "서버 연결에 실패했습니다" | `VITE_GA_WS_URL` 이 `ws://` (HTTPS 페이지에서 차단) |
+| 접속은 되는데 잠시 후 끊김 | `proxy_read_timeout` 이 기본값(60s) |
+| WebSocket 이 200/404 로 떨어짐 | `Upgrade`/`Connection` 헤더 누락, 또는 `location` 순서가 뒤바뀜 |
+| 도메인을 바꿨는데 반영되지 않음 | `VITE_*` 는 **빌드 타임** 치환 → 이미지 재빌드 필요 |
+
+---
+
+### 배포 시 주의사항
+
+- **`VITE_GA_WS_URL` 은 빌드 타임에 번들로 인라인됩니다.** 런타임 환경변수로 바꿀 수 없으므로, 도메인이 바뀌면 `docker compose build --no-cache frontend` 로 다시 빌드해야 합니다.
+- **포켓몬 에셋은 저장소에 없습니다**(`.gitignore` 대상). 이미지 빌드 중 PokeAPI 에서 내려받으므로 **빌드 시 외부 네트워크가 필요**합니다. 막힌 환경이면 `.env` 에 `SKIP_POKEMON_ASSETS=1` 을 두면 자체 젬 아트 폴백으로 동작합니다(게임은 정상).
+- **서버 설정(`GameAnvilConfig.json`)은 수정하지 않아도 됩니다.** `meetEndPoints: 127.0.0.1` 은 단일 컨테이너 = 단일 노드 클러스터라 그대로 동작합니다. 여러 컨테이너로 클러스터를 확장할 때만 컨테이너 이름/IP 로 바꿔야 합니다.
+- **첫 배포 전 `docker compose config` 로 문법을 먼저 확인하세요.**
+
+---
+
 ## 같은 네트워크(LAN)에서 접근하기
 
 같은 Wi-Fi/사내망의 다른 기기(노트북·휴대폰 등)에서 접속해 함께 플레이할 수 있습니다.

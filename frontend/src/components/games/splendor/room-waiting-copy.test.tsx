@@ -84,12 +84,13 @@ function copyLabel(): HTMLElement {
   return screen.getByText(/^(복사|복사됨|선택됨)$/);
 }
 
-/** 안내 문구 <p> (상태와 무관하게 항상 한 줄) */
+/**
+ * 안내 문구 <p> (상태와 무관하게 항상 한 줄).
+ * 비공개 방 전용이다 — 공개 방에는 복사 경로가 없어 이 문구가 아예 없다.
+ * (예전 대안 `빠른 매칭으로 배정된 방입니다` 는 공개 방 코드 노출과 함께 사라져 제거했다.)
+ */
 function hintParagraph(): HTMLElement {
-  const hint = screen.getByText(
-    /(이 코드를 친구에게 공유하세요|빠른 매칭으로 배정된 방입니다|자동 복사가 차단된 환경입니다)/,
-  );
-  return hint;
+  return screen.getByText(/(이 코드를 친구에게 공유하세요|자동 복사가 차단된 환경입니다)/);
 }
 
 beforeEach(() => {
@@ -170,13 +171,22 @@ describe("③ 폴백 전부 불가 → 수동 복사 안내(거짓 성공 금지
     expect(successToast).not.toHaveBeenCalled(); // 복사되지 않았는데 성공이라 하지 않는다
   });
 
-  it("공개 방(roomCode)도 동일하게 수동 복사 경로로 안내한다", async () => {
+  /**
+   * ⚠️ 여기 있던 `공개 방(roomCode)도 동일하게 수동 복사 경로로 안내한다` 는 **폐기된 계약**이다.
+   * 되돌리지 말 것.
+   *
+   * 공개(빠른 매칭) 방의 `roomCode` 는 초대에 쓸 수 없는 서버 표시용 식별자다(실측: 그 코드로
+   * "코드로 입장"하면 합류가 아니라 새 방이 생긴다). 사용자 승인 하에 공개 방에서 코드·복사
+   * 어포던스를 통째로 제거했으므로, **폴백 UX 를 검증할 복사 경로 자체가 존재하지 않는다.**
+   * 이 파일이 지키는 폴백 계약(①~④)은 이제 비공개 방 전용이다.
+   */
+  it("공개 방에는 복사 경로가 없으므로 폴백 UX 도 존재하지 않는다", async () => {
     mount({ joinCode: null, isPublic: true, roomCode: "PUB123" });
 
-    await clickCopy("방 ID 복사");
-
-    expect(copyLabel().textContent).toBe("선택됨");
-    expect(String(window.getSelection())).toBe("PUB123");
+    expect(screen.queryByTitle(/복사/)).toBeNull();
+    expect(screen.queryByText(/^(복사|복사됨|선택됨)$/)).toBeNull();
+    // 자동 복사 차단 안내는 "복사를 시도했을 때"만 의미가 있다 → 공개 방에는 나오지 않는다.
+    expect(document.body.textContent ?? "").not.toMatch(/자동 복사가 차단된 환경입니다/);
     expect(successToast).not.toHaveBeenCalled();
   });
 

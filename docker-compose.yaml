@@ -1,0 +1,67 @@
+# 보드게임 살롱 — 프로덕션 구성
+#
+# 컨테이너 2개로 나눈다(단일 컨테이너로 합치지 않는다):
+#   gameanvil  JDK 25 런타임 · 상태를 들고 있는 게임 서버(룸/유저/턴 타이머)
+#   frontend   Node 24 런타임 · SSR + 정적 에셋
+# 런타임·수명·재기동 주기가 서로 다르고, 한쪽만 재시작해야 하는 일이 실제로 잦다.
+#
+# 공개 노출은 **호스트의 nginx 가 담당**한다. 두 서비스 모두 127.0.0.1 에만 바인딩해
+# 외부에서 직접 접근할 수 없게 한다. nginx 쪽 설정 방법은 README.md 의
+# "Docker 배포 (프로덕션)" 절을 참조한다.
+#
+# 사용법:
+#   cp .env.example .env   # 값 확인 후
+#   docker compose up -d --build
+#   docker compose logs -f gameanvil
+
+name: boardgame-salon
+
+services:
+  gameanvil:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    image: boardgame-salon/gameanvil:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+UseZGC -Dfile.encoding=UTF-8}
+    ports:
+      # 브라우저용 WebSocket — nginx 가 이 포트로 프록시한다
+      - "127.0.0.1:${GA_WS_PORT:-18300}:18300"
+      # 네이티브 TCP — GameHammer 통합테스트를 호스트에서 돌릴 때만 필요.
+      # 운영에서 불필요하면 이 줄을 지워도 된다(컨테이너 내부에서는 계속 열려 있다).
+      - "127.0.0.1:${GA_TCP_PORT:-18200}:18200"
+    volumes:
+      # 서버 로그를 호스트에서 보려면 유지(선택). log4j 설정이 server/log 에 쓴다.
+      - ./server/log:/app/log
+    networks: [salon]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # ⚠️ VITE_* 는 **빌드 타임 치환**이다. 아래 값이 번들에 인라인되므로
+        #    도메인이 바뀌면 반드시 이미지를 다시 빌드해야 한다.
+        VITE_GA_WS_URL: ${VITE_GA_WS_URL:-}
+        VITE_GA_HOST: ${VITE_GA_HOST:-}
+        VITE_GA_PORT: ${VITE_GA_PORT:-}
+        SKIP_POKEMON_ASSETS: ${SKIP_POKEMON_ASSETS:-0}
+    image: boardgame-salon/frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      gameanvil:
+        condition: service_healthy
+    networks: [salon]
+
+networks:
+  salon:
+    driver: bridge

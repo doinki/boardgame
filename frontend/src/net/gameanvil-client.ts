@@ -22,15 +22,44 @@ import type { NetworkClient, NetEvent, NetEventHandler } from "./types";
 import { NetError, generateRoomCode } from "./types";
 import { GA_CONFIG } from "./config";
 import { getAccountId } from "./identity";
-import { netDebug } from "./net-debug";
+import { netDebug, installConnectorProbe } from "./net-debug";
 
 /**
- * 중복 로그인으로 세션이 밀려날 때의 `ResultCodeSessionClose` 값.
+ * 중복 로그인으로 세션이 밀려날 때의 result code.
  * 커넥터 enum 을 직접 import 하지 않고 숫자로 고정한다 — 이 어댑터는 커넥터를 동적 로드하므로
  * 모듈 최상단에서 enum 을 끌어오면 SSR/번들 경계에서 커넥터를 강제 로드하게 된다.
+ *
+ * **`ResultCodeSessionClose` 와 `ResultCodeDisconnect` 가 같은 숫자를 쓴다**(커넥터 d.ts 실측):
+ *   2032 = SESSION_CLOSE_DUPLICATE_LOGIN     = FORCE_CLOSE_DUPLICATE_LOGIN
+ *   2040 = SESSION_CLOSE_BY_NEW_CONNECTION   = FORCE_CLOSE_BY_NEW_CONNECTION
+ * 그래서 `onSessionClose` 와 `onDisconnect` 양쪽에서 같은 상수로 판정할 수 있다.
  */
-const SESSION_CLOSE_DUPLICATE_LOGIN = 2032;
-const SESSION_CLOSE_BY_NEW_CONNECTION = 2040;
+const DISPLACED_DUPLICATE_LOGIN = 2032;
+const DISPLACED_BY_NEW_CONNECTION = 2040;
+
+/**
+ * `onDisconnect(resultCode)` 가 **밀려남**을 뜻하는지 판정한다.
+ *
+ * ## 왜 이 판정이 새로 생겼나 (중요)
+ * 커넥터 `onDisconnect` 의 실제 시그니처는 `(resultCode: ResultCodeDisconnect, payload: Payload)`
+ * 인데, 이 어댑터는 오랫동안 `() => {}` 로 받아 **resultCode 를 버리고 있었다.**
+ * 그래서 "밀려남과 네트워크 끊김을 클라가 구분할 수 없다"고 결론냈지만, 사실은
+ * **구분 정보가 오고 있는데 읽지 않았던 것**이다. 커넥터 dist 에는 호출 경로가 둘 있다:
+ *   · `receiveSocketOnDisconnected()` → 항상 `SOCKET_DISCONNECT(2100)` — 순수 소켓 끊김
+ *   · `receiveForceDisconnect(resultCode, payload)` → **서버가 보낸 강제 종료 사유 그대로**
+ *     (2032 중복접속 / 2040 같은 계정 새 로그인 등)
+ *
+ * ⚠️ 다만 KB `pitfall.client-ts.disconnect-server-internal-codes` 는 2040~2044 를
+ * "클라이언트가 거의 수신하지 않는 서버 내부 신호"로 분류하고, **이 코드에 재접속 분기를 붙이면
+ * 재접속 루프가 유발된다**고 경고한다. 우리는 정확히 반대로 쓴다 — **재접속을 유발하는 데가 아니라
+ * 재접속을 막는 데** 쓴다. 그 방향이 KB 경고와 일치한다.
+ *
+ * 이 값이 실제로 오는지는 WS 경로에서 아직 미검증이다. **오면 정확해지고, 안 오면 종전과 같다**
+ * (그때는 `reconnect-controller` 의 형제 탭 감지가 대신 막는다) — 어느 쪽이든 회귀가 없다.
+ */
+function isDisplacedDisconnectCode(resultCode: unknown): boolean {
+  return resultCode === DISPLACED_DUPLICATE_LOGIN || resultCode === DISPLACED_BY_NEW_CONNECTION;
+}
 import { toUserId } from "@/store/user-id";
 import {
   boardgame,
@@ -196,10 +225,25 @@ export class GameAnvilNetworkClient implements NetworkClient {
 
     const connector = new ga.GameAnvilConnector();
     this.connector = connector;
-    // 소켓이 그냥 끊긴 경우(네트워크/서버 다운). 중복 로그인과 구분된다.
-    connector.onDisconnect = () => {
-      netDebug("onDisconnect");
-      this.emit({ type: "connection", state: "error", reason: "dropped" });
+    // 개발 모드 전용 계측(프로덕션에서는 함수 본문이 통째로 사라진다).
+    // connect() **전에** 걸어야 로그인 창(auth 완료 ~ registerUserAgent) 안의 푸시를 놓치지 않는다.
+    installConnectorProbe(connector);
+    /*
+     * 소켓 끊김. **resultCode 를 반드시 읽는다** — 예전에는 `() => {}` 로 버렸고, 그래서
+     * "밀려남과 네트워크 끊김을 구분할 수 없다"는 (틀린) 결론이 나왔다. `isDisplacedDisconnectCode`
+     * 주석에 커넥터 dist 의 두 호출 경로가 정리돼 있다.
+     *
+     * 이 구분이 **자동 재연결의 안전장치**다: `displaced` 면 재연결 컨트롤러가 자동 재시도를
+     * 하지 않는다(같은 브라우저 두 탭이 서로를 무한히 쫓아내는 것을 막는다).
+     */
+    connector.onDisconnect = (resultCode?: unknown) => {
+      const displaced = isDisplacedDisconnectCode(resultCode);
+      netDebug("onDisconnect", { resultCode, displaced });
+      this.emit({
+        type: "connection",
+        state: "error",
+        reason: displaced ? "displaced" : "dropped",
+      });
     };
     connector.onException = (e: Error) => {
       this.emit({ type: "error", message: e.message });
@@ -207,9 +251,11 @@ export class GameAnvilNetworkClient implements NetworkClient {
 
     // host/port 로 연결하면 커넥터가 GameAnvil 기본 WS 경로("/gameAnvil")를 자동으로 붙인다.
     // (전체 url 을 넘기면 경로 없이 그대로 써서 게이트웨이가 핸드셰이크를 거부한다.)
+    // useSsl 은 하드코딩하지 않는다 — HTTPS 페이지에서 ws:// 로 붙으면 mixed content 로 차단된다.
+    // 세 값 모두 `net/config.ts` 가 VITE_GA_WS_URL / 페이지 프로토콜에서 결정한다.
     connector.host = GA_CONFIG.host;
     connector.port = GA_CONFIG.port;
-    connector.useSsl = false;
+    connector.useSsl = GA_CONFIG.useSsl;
     await connector.connect();
 
     // 브라우저에 지속되는 계정 uuid → 서버가 같은 계정으로 인식해 재접속(rejoin) 가능.
@@ -238,16 +284,14 @@ export class GameAnvilNetworkClient implements NetworkClient {
      *
      * ⚠️ **런타임 미검증(2026-08-02)**: TCP 경로에서 엔진이 보낸다는 것은 서버 담당이 실증했으나,
      * **WS 경로에서 이 콜백이 실제로 불리는지는 아직 관측하지 못했다.** 오히려 밀려난 탭에서
-     * `onDisconnect` 만 관측된 적이 있다(그 경우 아래 분기는 타지 않고 `dropped` 로 처리된다 —
-     * 기능 회귀는 없고 안내 문구만 모호해진다). WS 프레임에서 `_ForceCloseSessionNoti` 도착이
-     * 확인되면 이 주석을 지우고, 끝내 도착하지 않으면 이 분기는 제거 대상이다.
+     * `onDisconnect` 만 관측된 적이 있다 — 다만 그때 **`onDisconnect` 의 resultCode 를 읽지 않고
+     * 있었다**는 것이 나중에 밝혀졌다(위 `isDisplacedDisconnectCode` 참조). 이제는 양쪽 콜백이
+     * 같은 상수로 같은 판정을 하므로, 어느 경로로 오든 `displaced` 로 확정된다.
      */
     user.onSessionClose = (_u: unknown, resultCode: number) => {
       // resultCode 를 남긴다 — 2032/2040 중 무엇이 실제로 오는지가 미검증 항목이다.
       netDebug("onSessionClose", { resultCode });
-      const displaced =
-        resultCode === SESSION_CLOSE_DUPLICATE_LOGIN ||
-        resultCode === SESSION_CLOSE_BY_NEW_CONNECTION;
+      const displaced = isDisplacedDisconnectCode(resultCode);
       this.emit({
         type: "connection",
         state: "error",

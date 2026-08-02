@@ -35,6 +35,28 @@ import type {
  */
 export type DisconnectReason = "dropped" | "session-closed" | "displaced";
 
+/**
+ * 자동 재연결 루프의 관측 가능한 상태(UI 표시용).
+ *
+ * `net/types.ts` 에 두는 이유: store 가 이 타입을 들고 있어야 하는데, store 가
+ * `reconnect-controller` 모듈을 직접 참조하면 **컨트롤러의 구현 의존(session-claim 등)까지
+ * store 쪽으로 끌려온다.** 계약(타입)만 여기 두고 구현은 컨트롤러에 남긴다.
+ */
+export interface ReconnectStatus {
+  /** 자동 재연결 루프가 돌고 있는가 */
+  active: boolean;
+  /** 지금까지 시도한 횟수(1부터) */
+  attempt: number;
+  /** 다음 시도 예정 시각(epoch ms). 시도 중이면 null */
+  nextAttemptAt: number | null;
+  /** 복귀 마감(epoch ms) — 넘기면 포기한다 */
+  deadlineAt: number;
+  /** 현재 시도가 진행 중인가 */
+  attempting: boolean;
+  /** 오프라인이라 대기 중인가 */
+  paused: boolean;
+}
+
 /** 커넥터 → 앱 방향 이벤트 (서버 Noti + 연결 상태) */
 export type NetEvent =
   | { type: "connection"; state: ConnectionState; reason?: DisconnectReason }

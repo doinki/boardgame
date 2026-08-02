@@ -6,7 +6,7 @@
  * - React 는 `useGameStore(selector)` 로 구독한다(useSyncExternalStore, SSR 안전).
  */
 import { useSyncExternalStore } from "react";
-import type { DisconnectReason } from "@/net/types";
+import type { DisconnectReason, ReconnectStatus } from "@/net/types";
 import type {
   ActionRejected,
   ConnectionState,
@@ -49,6 +49,13 @@ export interface GameState {
    * 정상 상태로 돌아가면 null 로 정리된다.
    */
   disconnectReason: DisconnectReason | null;
+  /**
+   * 자동 재연결 진행 상태. 루프가 돌고 있지 않으면 null.
+   *
+   * **`connection === "error"` 와 함께 본다** — 끊겼는데 이 값이 있으면 "재연결 중",
+   * 없으면 "복구 불가(수동)". 이 구분이 없으면 짧은 끊김에도 곧바로 실패 화면이 뜬다.
+   */
+  reconnect: ReconnectStatus | null;
 }
 
 const initialState: GameState = {
@@ -65,6 +72,7 @@ const initialState: GameState = {
   lastRejected: null,
   error: null,
   disconnectReason: null,
+  reconnect: null,
 };
 
 class GameStore {
@@ -105,6 +113,11 @@ class GameStore {
       this.set({ connection, disconnectReason: null });
       return;
     }
+    // `displaced` 는 자동 재연결 대상이 아니다 — 남아 있던 재연결 표시를 즉시 걷어낸다
+    // (그대로 두면 "재연결 중"과 "다른 곳에서 접속됨"이 동시에 보인다).
+    if (reason === "displaced" && this.state.reconnect) {
+      this.set({ reconnect: null });
+    }
     const keepDisplaced = this.state.disconnectReason === "displaced";
     this.set({
       connection,
@@ -122,6 +135,11 @@ class GameStore {
 
   setMyUserId(myUserId: string) {
     this.set({ myUserId });
+  }
+
+  /** 자동 재연결 진행 상태 반영. null 이면 루프 종료(표시 제거). */
+  setReconnect(reconnect: ReconnectStatus | null) {
+    this.set({ reconnect });
   }
 
   setMatching(matching: boolean) {
@@ -163,6 +181,7 @@ class GameStore {
       matching: false,
       phase: "lobby",
       lastRejected: null,
+      reconnect: null,
     });
   }
 

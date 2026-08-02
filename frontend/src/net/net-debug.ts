@@ -54,3 +54,124 @@ export function netDebug(event: string, data?: Record<string, unknown>): void {
   buf.push({ t: Math.round(performance.now()), event, ...data });
   if (buf.length > MAX_ENTRIES) buf.shift();
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * 커넥터 내부 계측 (드롭② / 드롭③ 관측용)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * 커넥터가 **서버 푸시를 조용히 버리는 두 지점**을 관측한다. 벤더 dist 는 건드리지 않는다
+ * (재생성하면 사라지고 diff 로 추적도 안 된다) — 런타임 인스턴스의 메서드만 감싼다.
+ *
+ * ## 무엇을 재는가 (벤더 dist 2.2.1 실측)
+ * **드롭② `Internal/PacketManager.js` `onCallback`**
+ * ```js
+ * if (packet.subId !== 0) {
+ *   serviceName = this.connector.users.getServiceName(packet.serviceId);
+ *   userAgent   = this.connector.users.getUserAgent(serviceName, packet.subId);
+ *   if (userAgent) { await userAgent.doDispatch(descriptor, packet); }
+ *   // else → 로그도 큐도 예외도 없이 폐기
+ * }
+ * ```
+ * `registerUserAgent` 는 `GameAnvilUser.login()` 이 **LoginRes 를 받은 뒤**에야 실행되므로
+ * (`GameAnvilUser.js` login case 1), 그 전에 도착한 룸 스코프 푸시는 전부 여기서 사라진다.
+ *
+ * **드롭③ `Internal/InternalPacketDispatcher.js` `doDispatch`**
+ * ```js
+ * cb = this.packetReceiveCallback.get(messageDescriptor);
+ * if (!cb) return;   // ← 콜백 미등록 메시지도 조용히 폐기
+ * ```
+ * 우리 앱은 `registerListeners(user)` 를 `login()` **앞**에서 호출하므로 이 지점은 이미
+ * 막혀 있어야 한다 — 그 전제가 유지되는지 함께 확인한다.
+ *
+ * ## 읽는 법
+ * `?netdebug` 로 켜고 `window.__gaDebug` 를 본다. 타임라인에서
+ * **`registerUserAgent` 보다 앞선 `onCallback{dropped:true}`** 가 드롭②의 직접 증거다.
+ *
+ * ## ⚠️ 래퍼는 반드시 동기(sync)여야 한다
+ * 이 조사의 대상이 **마이크로태스크 경합**이다. 래퍼를 `async` 로 만들거나 안에서 `await`
+ * 하면 틱이 추가돼 **측정이 관측 대상을 바꾼다.** 아래 래퍼들은 전부 동기 프롤로그 +
+ * 원본 반환값 그대로 전달이다(틱 추가 0).
+ */
+export function installConnectorProbe(connector: unknown): void {
+  if (!DEV_BUILD) return;
+  if (typeof window === "undefined") return;
+
+  const c = connector as {
+    packetManager?: Record<string, unknown>;
+    users?: Record<string, unknown>;
+    __gaProbed?: boolean;
+  };
+  if (!c || c.__gaProbed) return; // 재접속마다 커넥터가 새로 생기지만, 같은 인스턴스는 1회만
+  c.__gaProbed = true;
+
+  const users = c.users;
+  const pm = c.packetManager;
+  if (!users || !pm) {
+    netDebug("probe:skip", { reason: "packetManager/users 미노출", hasPm: !!pm, hasUsers: !!users });
+    return;
+  }
+
+  type Pkt = { msgId?: number; msgName?: string; serviceId?: number; subId?: number; seq?: number };
+  const getServiceName = users.getServiceName as ((id: number) => string) | undefined;
+  const getUserAgent = users.getUserAgent as ((n: string, s: number) => unknown) | undefined;
+
+  // ── 드롭② ──────────────────────────────────────────────────────────────────
+  const origOnCallback = pm.onCallback as ((p: Pkt) => unknown) | undefined;
+  if (typeof origOnCallback === "function" && getServiceName && getUserAgent) {
+    pm.onCallback = function (packet: Pkt) {
+      let serviceName: string | null = null;
+      let agent: unknown = null;
+      let lookupError: string | null = null;
+      try {
+        serviceName = getServiceName.call(users, packet?.serviceId as number);
+        agent = getUserAgent.call(users, serviceName, packet?.subId as number);
+      } catch (e) {
+        // getServiceName 은 미등록 serviceId 에 InvalidServiceId 를 던진다(= 폐기가 아니라 예외 경로)
+        lookupError = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      }
+      netDebug("onCallback", {
+        msgId: packet?.msgId,
+        msgName: packet?.msgName,
+        serviceId: packet?.serviceId,
+        subId: packet?.subId,
+        serviceName,
+        hasUserAgent: !!agent,
+        // subId !== 0 인데 유저 에이전트가 없으면 이 패킷은 앱에 절대 도달하지 않는다.
+        dropped: packet?.subId !== 0 && !agent,
+        lookupError,
+      });
+      return origOnCallback.call(pm, packet);
+    };
+  }
+
+  // ── 창이 닫히는 시점 + 드롭③ ───────────────────────────────────────────────
+  const origRegister = users.registerUserAgent as ((a: unknown) => unknown) | undefined;
+  if (typeof origRegister === "function") {
+    users.registerUserAgent = function (agent: unknown) {
+      const a = agent as {
+        serviceName?: string;
+        subId?: number;
+        doDispatch?: (d: unknown, p: Pkt) => unknown;
+        packetReceiveCallback?: Map<unknown, unknown>;
+      };
+      netDebug("registerUserAgent", { serviceName: a?.serviceName, subId: a?.subId });
+      const origDispatch = a?.doDispatch;
+      if (typeof origDispatch === "function") {
+        a.doDispatch = function (descriptor: unknown, packet: Pkt) {
+          const hasCallback = !!a.packetReceiveCallback?.has(descriptor);
+          netDebug("doDispatch", {
+            msgId: packet?.msgId,
+            msgName: packet?.msgName,
+            hasCallback,
+            dropped: !hasCallback, // 드롭③ — 리스너 미등록 메시지는 여기서 사라진다
+          });
+          return origDispatch.call(a, descriptor, packet);
+        };
+      }
+      return origRegister.call(users, agent);
+    };
+  }
+
+  netDebug("probe:installed", {});
+}

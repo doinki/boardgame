@@ -1,0 +1,27 @@
+# 빌드 컨텍스트 최소화 — 이미지 크기와 빌드 캐시 무효화를 줄인다
+node_modules
+dist
+.output
+.vite
+.vinxi
+
+# 테스트·진단 산출물
+coverage
+.playwright-mcp
+layout-tests/**/screenshots
+*.log
+
+# 로컬 환경
+.env
+.env.*
+!.env.example
+
+# 에디터·OS
+.DS_Store
+.idea
+.vscode
+
+# 포켓몬 에셋(이미지 바이너리) — 이미지 빌드 중 `pnpm gen:pokemon` 으로 재생성한다.
+# 매핑 데이터(src/games/splendor/pokemon-mapping.gen.ts)와 ATTRIBUTION.md 는 소스이므로 제외하지 않는다.
+public/pokemon/art
+public/pokemon/sprite

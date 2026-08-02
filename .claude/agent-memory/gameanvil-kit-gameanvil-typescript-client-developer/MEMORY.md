@@ -10,3 +10,8 @@
 - [Pokemon art layer](project_pokemon_art_layer.md) — 이미지는 항상 absolute(shift 0), 색 판독은 젬+글리프 2축, 젬 아트는 상시 폴백
 - [Browser measurement recipes](reference_browser_measurement_recipes.md) — 대비/휘도 픽셀 측정, onError 강제로 layout shift 0 증명, 결과화면 도달법
 - [Stale git index](project_stale_git_index.md) — 인덱스가 워킹트리보다 상시 구버전; "미반영" 지적 시 시점 차이와 인덱스를 함께 확인하고 보고에 구현 시각 명시
+- [Connector silent packet drops](project_connector_silent_drops.md) — 커넥터가 푸시를 로그 없이 버리는 2지점; registerListeners는 login 앞이 계약
+- [Deploy endpoint config](project_deploy_endpoint_config.md) — 접속은 host/port/useSsl 3값(wsUrl 아님), 빈 env는 미설정 취급, VITE_*는 빌드 타임
+- [Room code semantics](project_room_code_semantics.md) — joinCode(비공개, 초대 가능) ≠ roomCode(공개, 서버 표시용). 공개 방엔 초대 코드가 없다
+- [Reconnect design](project_reconnect_design.md) — 라이브러리 주입 불가, 성공=로그인+스냅샷, displaced 킥 루프 3중 방어
+- [Verifying without test files](reference_verification_without_tests.md) — 테스트 파일을 못 만들 때 출고 번들/실모듈을 실행해 검증하는 하네스 패턴
