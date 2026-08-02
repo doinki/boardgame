@@ -11,7 +11,7 @@ ARG PNPM_VERSION=11.5.3
 RUN corepack enable && corepack prepare "pnpm@${PNPM_VERSION}" --activate
 
 # 의존성 레이어 캐시: lock 파일만 먼저 복사
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm-store \
     pnpm config set store-dir /pnpm-store && \
     pnpm install --frozen-lockfile
