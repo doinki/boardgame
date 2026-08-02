@@ -17,6 +17,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm-store \
     pnpm install --frozen-lockfile
 
 COPY . .
+COPY --from=carddata CardData.java /server/src/main/java/com/nhn/boardgame/splendor/game/CardData.java
 
 # ── 포켓몬 에셋 ────────────────────────────────────────────────────────────────
 # public/pokemon/{art,sprite} 는 .gitignore 대상이라 소스에 없다(재생성 가능한 바이너리).
