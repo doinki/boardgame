@@ -45,3 +45,5 @@ todos.json
 .idea/
 *.iml
 .vscode/
+
+.pnpm-store

@@ -26,15 +26,58 @@ import { pathToFileURL } from "node:url";
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "0.0.0.0";
 const CLIENT_DIR = resolve(process.env.CLIENT_DIR ?? "./dist/client");
-const SERVER_ENTRY = process.env.SERVER_ENTRY ?? "./dist/server/server.js";
+const SERVER_ENTRY = resolve(process.env.SERVER_ENTRY ?? "./dist/server/server.js");
 
 // ⚠️ 상대 경로 import 는 **이 파일 기준**으로 해석되므로, cwd 기준 절대 경로 URL 로 변환한다.
 //    (docker/serve.mjs 에서 "./dist/..." 를 그대로 import 하면 docker/dist/... 를 찾아 실패한다)
-const entry = await import(pathToFileURL(resolve(SERVER_ENTRY)).href);
-const fetchHandler = entry.default?.fetch ?? entry.fetch;
-if (typeof fetchHandler !== "function") {
-  throw new Error(`SSR 엔트리에서 fetch 핸들러를 찾지 못했습니다: ${SERVER_ENTRY}`);
+const serverEntryUrl = pathToFileURL(SERVER_ENTRY).href;
+let activeEntryVersion;
+let activeFetchHandler;
+let pendingEntryVersion;
+let pendingEntryLoad;
+
+function getEntryVersion() {
+  const st = statSync(SERVER_ENTRY);
+  return `${st.mtimeMs}-${st.size}-${st.ino}`;
 }
+
+async function loadFetchHandler(version) {
+  const entry = await import(`${serverEntryUrl}?v=${encodeURIComponent(version)}`);
+  const handler = entry.default?.fetch ?? entry.fetch;
+  if (typeof handler !== "function") {
+    throw new Error(`SSR 엔트리에서 fetch 핸들러를 찾지 못했습니다: ${SERVER_ENTRY}`);
+  }
+  return handler;
+}
+
+/**
+ * `vite build`가 실행 중인 서버의 dist를 제자리에서 교체해도 SSR 매니페스트와
+ * dist/client가 서로 다른 빌드 세대에 머물지 않게 한다.
+ */
+async function getFetchHandler() {
+  const version = getEntryVersion();
+  if (version === activeEntryVersion && activeFetchHandler) return activeFetchHandler;
+
+  if (version !== pendingEntryVersion) {
+    pendingEntryVersion = version;
+    pendingEntryLoad = loadFetchHandler(version)
+      .then((handler) => {
+        activeEntryVersion = version;
+        activeFetchHandler = handler;
+        console.log(`[serve] SSR 엔트리 로드: ${version}`);
+        return handler;
+      })
+      .catch((error) => {
+        // 빌드 도중의 짧은 교체 구간에서 import가 실패했다면 다음 요청에서 재시도한다.
+        if (pendingEntryVersion === version) pendingEntryVersion = undefined;
+        throw error;
+      });
+  }
+
+  return pendingEntryLoad;
+}
+
+await getFetchHandler();
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -129,6 +172,7 @@ const server = createServer(async (req, res) => {
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
     if (serveStatic(req, res, pathname)) return;
 
+    const fetchHandler = await getFetchHandler();
     const response = await fetchHandler(toWebRequest(req));
 
     const outHeaders = {};
@@ -142,6 +186,10 @@ const server = createServer(async (req, res) => {
         outHeaders[key] = value;
       }
     });
+    // 해시 에셋 URL이 든 HTML을 재사용하면 다음 배포에서 삭제된 파일을 가리킬 수 있다.
+    if (response.headers.get("content-type")?.startsWith("text/html")) {
+      outHeaders["cache-control"] = "no-cache";
+    }
     res.writeHead(response.status, outHeaders);
 
     if (response.body) Readable.fromWeb(response.body).pipe(res);
@@ -154,7 +202,9 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[serve] listening on http://${HOST}:${PORT}  (client=${CLIENT_DIR})`);
+  const address = server.address();
+  const listeningPort = typeof address === "object" && address ? address.port : PORT;
+  console.log(`[serve] listening on http://${HOST}:${listeningPort}  (client=${CLIENT_DIR})`);
 });
 
 // 컨테이너 정상 종료(docker stop → SIGTERM)
