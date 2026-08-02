@@ -6,7 +6,7 @@
  * 타이머는 가짜 시계로 결정적 남은초를 만든다.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { toast } from "sonner";
 import { GameBoard } from "@/components/games/splendor/game-board";
 import { gameStore } from "@/store/game-store";
@@ -119,6 +119,22 @@ describe("귀족 방문 토스트", () => {
       "귀족 방문!",
       expect.objectContaining({ description: expect.stringContaining("Bot") }),
     );
+    // 횟수 단정(보강): 예전에는 `toHaveBeenCalledWith` 만 봐서 **반복 발화 결함을 통과시켰다**.
+    // 1회성 계약의 전체 회귀 가드는 game-board-noble-toast.test.tsx 에 있다.
+    expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
+  });
+
+  it("이후 GameStateNoti 가 더 도착해도 같은 방문 토스트가 재발화하지 않는다", () => {
+    gameStore.setMyUserId("u-me");
+    gameStore.applyGameState(snapshot());
+    gameStore.applyNobleVisit("u-bot", 100);
+    render(<GameBoard onLeave={vi.fn()} />);
+    expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
+
+    act(() => gameStore.applyGameState(snapshot({ turnNumber: 6, currentTurnUserId: "u-bot" })));
+    act(() => gameStore.applyGameState(snapshot({ turnNumber: 7, currentTurnUserId: "u-me" })));
+
+    expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
   });
 });
 

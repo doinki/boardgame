@@ -11,6 +11,7 @@ import com.nhn.gamehammer.common.Result;
 import com.nhn.gamehammer.defines.AuthenticationResult;
 import com.nhn.gamehammer.defines.LeaveRoomResult;
 import com.nhn.gamehammer.defines.LoginResult;
+import com.nhn.gamehammer.defines.LogoutResult;
 import com.nhn.gamehammer.defines.MatchRoomResult;
 import com.nhn.gamehammer.defines.NamedRoomResult;
 import com.nhn.gamehammer.packet.Packet;
@@ -79,7 +80,30 @@ public final class TestUser {
 
     /** 이미 생성된 유저로 login(userType, channelId). 닉네임은 이후 EnterRoomReq 로 등록. */
     public Result<LoginResult> doLogin() {
-        return user.login(cfg.userType, cfg.channelId, new PayloadCollection(conn));
+        Result<LoginResult> res = user.login(cfg.userType, cfg.channelId, new PayloadCollection(conn));
+        if (res.isSuccess()) {
+            rememberLoginResult(res.value());
+        }
+        return res;
+    }
+
+    /** 마지막 login 응답(재접속 페이로드 검증용). */
+    private LoginResult lastLoginResult;
+
+    void rememberLoginResult(LoginResult result) {
+        this.lastLoginResult = result;
+    }
+
+    /**
+     * 마지막 login 응답. 재로그인 시 서버 {@code BaseGameRoom.onRejoinRoom} 의 {@code outPayload} 가
+     * {@code LoginRes.roomRejoinPayload} 로 실려 오며, 여기 {@link LoginResult#getRoomPayload()} 로 노출된다.
+     * 클라(TS 커넥터)는 같은 값을 {@code LoginResult.roomPayload} 로 읽는다.
+     */
+    public LoginResult lastLoginResult() {
+        if (lastLoginResult == null) {
+            throw new IllegalStateException("login 결과가 없다 — doLogin() 이후에 호출할 것");
+        }
+        return lastLoginResult;
     }
 
     /** createUser + login 결합. */
@@ -91,6 +115,38 @@ public final class TestUser {
     /** 룸 퇴장(인게임 중이면 서버가 드롭 처리). */
     public Result<LeaveRoomResult> leaveRoom() {
         return user.leaveRoom(new PayloadCollection(conn));
+    }
+
+    /** 명시적 로그아웃. 소켓만 닫는 것과 달리 서버가 {@code userTimeout} 잔류 없이 유저를 즉시 정리한다. */
+    public Result<LogoutResult> logout() {
+        return user.logout(new PayloadCollection(conn));
+    }
+
+    /**
+     * teardown 전용 best-effort 정리: 룸 퇴장 → 로그아웃.
+     *
+     * <p>소켓만 닫으면 서버가 {@code userTimeout}(60s) 동안 유저 객체를 노드에 잔류시키고, 그동안
+     * 그 방은 살아 있어 <b>매칭 풀에도 WAITING 으로 떠 있다</b>. 그러면 다음 run 의 빠른매칭 첫 유저가
+     * 이전 run 의 방에 매칭돼 {@code MatchmakingTest} 의 {@code isCreated()==true} 단정이 깨진다.
+     * 명시적으로 퇴장·로그아웃하면 방이 비어 즉시 소멸하고 매칭 등록도 함께 해제된다.
+     *
+     * <p>이미 세션이 승계·강제 종료된 핸들(→ {@link #userId()} 가 예외를 던지는 상태)에도 호출되므로
+     * 실패는 전부 무시한다. teardown 은 어떤 경우에도 예외를 밖으로 던지지 않아야 한다.
+     */
+    void releaseQuietly() {
+        if (user == null) {
+            return; // 로그인 전 상태로 버려진 유저
+        }
+        try {
+            user.leaveRoom(new PayloadCollection(conn));
+        } catch (RuntimeException ignore) {
+            // 룸에 없거나 이미 무효한 세션 — 정상
+        }
+        try {
+            user.logout(new PayloadCollection(conn));
+        } catch (RuntimeException ignore) {
+            // 이미 로그아웃/강제 종료됨 — 정상
+        }
     }
 
     public String accountId() {

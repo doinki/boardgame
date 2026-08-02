@@ -9,7 +9,7 @@ import type { NetEvent } from "./types";
 export function applyNetEvent(event: NetEvent): void {
   switch (event.type) {
     case "connection":
-      gameStore.setConnection(event.state);
+      gameStore.setConnection(event.state, event.reason);
       break;
     case "loggedIn":
       gameStore.setMyUserId(event.userId);

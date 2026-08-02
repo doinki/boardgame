@@ -62,7 +62,20 @@ public class SplendorUser extends BaseGameUser {
 
     @Override
     public void onAfterLogin(boolean isRelogined) {
-        // 회차 3: isRelogined && isJoinedRoom 이면 스냅샷 재전송. 회차 1 은 처리 없음.
+        // 의도적으로 비어 있다. "미구현"이 아니다 — 여기서 할 일이 없음이 실측으로 확인됐다.
+        //
+        // 재로그인(isRelogined=true) 시 엔진이 유저를 원래 룸으로 자동 재진입시키고
+        // SplendorRoom.onRejoinRoom 을 호출하며, 스냅샷(GameStateNoti/TurnChangedNoti 또는
+        // RoomInfoNoti)은 거기서 전송된다. 옛 커넥션이 아직 살아 있는 경우(브라우저 F5)에도
+        // 동일하게 호출된다 — close 없음 / close+0ms / 50ms / 700ms 전부 정상 수신 실측.
+        //
+        // 여기서 스냅샷을 보내려 해도 불가에 가깝다: BaseGameUser self 라이프사이클 콜백에는
+        // dispatch context 가 없어 룸 객체에 접근할 수 없다(getRoomId()/isJoinedRoom() 만 가능,
+        // KB recipe.server.base-game-user-room-access). 비표준 룸참조 주입 + 룸 Fiber 복귀
+        // (runOnNextMsgLoop) 를 동원해야 하고, 그렇게 해도 얻는 것은 중복 push 뿐이다.
+        //
+        // 상세 측정·KB 근거·재현 절차: .gameanvil/docs/audit/session-takeover-measurement.md
+        // 회귀 가드: server-test 의 SessionTakeoverTest (characterization guard).
     }
 
     @Override
@@ -104,6 +117,16 @@ public class SplendorUser extends BaseGameUser {
 
     @Override
     public void onLoginByOtherConnection(IPayload outPayload) {
+        // 의도적으로 비어 있다. 여기서 중복 로그인 통보를 만들 필요가 없다.
+        //
+        // 엔진이 밀려나는 세션에 _ForceCloseSessionNoti(FORCE_CLOSE_BY_NEW_CONNECTION) 를
+        // 네이티브로 보내고, TS 커넥터가 SESSION_CLOSE_BY_NEW_CONNECTION(2040) 으로 노출한다.
+        // 클라는 onSessionClose(user, resultCode, payload) 에서 그 코드를 받아 분기하면 된다.
+        // → 서버·proto 변경 불필요.
+        //
+        // 참고: localStorage+uuid("브라우저당 한 계정") 정책에서는 같은 브라우저의 두 탭이
+        // deviceId 가 같아 onLoginByOtherDevice 가 아니라 이 훅 경로를 탄다.
+        // 근거: .gameanvil/docs/audit/session-takeover-measurement.md §7
     }
 
     // ── 룸 매치메이킹(빠른 매칭) ──
@@ -157,10 +180,18 @@ public class SplendorUser extends BaseGameUser {
     public void onAfterTransferIn() {
     }
 
-    // ── 재접속 스냅샷(회차 3) ──
+    // ── 스냅샷 요청 훅 (이 게임은 사용하지 않는다) ──
     @Override
     public void onSnapshot(IPayload payload, IPayload outPayload) {
-        // 회차 3: 진행 중 게임 상태를 outPayload 로 재전송.
+        // 의도적으로 비어 있다. "미구현"이 아니다.
+        //
+        // 이 훅은 클라가 snapshot 을 명시적으로 요청할 때만 호출된다. 이 게임의 클라는 그 경로를
+        // 쓰지 않는다 — 재접속 복원은 전부 SplendorRoom.onRejoinRoom 이 담당하며, 엔진이 재로그인
+        // 시 유저를 원래 룸으로 재진입시키면서 거기서 스냅샷을 push 한다(실측 확인).
+        //
+        // ⚠️ 이 훅 이름과 위치 때문에 "재접속 스냅샷 구현 누락"으로 오독하기 쉽다. 실제로 같은
+        // 부류의 오독이 발생해 틀린 근본 원인이 확정된 전례가 있다(2026-08-02).
+        // 근거·재현 절차: .gameanvil/docs/audit/session-takeover-measurement.md
     }
 
     // ── 채널 이동(회차 1 미사용) ──

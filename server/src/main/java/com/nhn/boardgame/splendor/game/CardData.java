@@ -9,13 +9,22 @@ import java.util.Map;
  * 정본(official) 스플렌더 개발 카드 90장 + 귀족 10장 데이터.
  *
  * <p><b>출처·검증</b>: 아래 값은 실제 스플렌더 게임의 정본 카드 목록을 하드코딩한 것이다.
- * 서로 독립적인 3개 재현본(bouk/splendimax "Splendor Cards.csv", seal256/splendor "assets/cards.csv"
- * 및 pysplendor 코드 상수, ultraboardgames 규칙)에서 카드/귀족 데이터가 모두 일치함을 교차확인했다.
+ * 2026-07-30 전수 검수에서, 편향을 막기 위해 서로 독립적으로 수집한 두 공식 참조본
+ * (A: 룰북/BGG 중심, B: 독립 오픈소스 데이터·위키 교차)과 8-튜플
+ * {@code (tier, bonus, prestige, 색별 비용 5)} 멀티셋으로 기계 비교했다.
+ * 결과는 개발 카드 <b>89/90</b>·귀족 10/10 일치였고, 유일한 불일치였던 <b>카드 305</b>
+ * (티어3 blue 3점)의 white/black 비용이 서로 뒤바뀌어 있던 것을 정정했다
+ * (white 5·black 3 → white 3·black 5). 검수 경위·근거는 {@code .gameanvil/docs/audit/verdict.md}.
  * 정본이므로 카드는 자기 보너스 색을 비용으로 요구할 수 있다(예: 카드 222 = 녹색 보너스, emerald 3 요구).
  *
- * <p>불변식(SplendorEngineTest 로 기계 검증): 장수 티어1=40·티어2=30·티어3=20·귀족=10,
+ * <p>불변식(CardDataTest·SplendorEngineTest 로 기계 검증): 장수 티어1=40·티어2=30·티어3=20·귀족=10,
  * 색당 티어1 8·티어2 6·티어3 4, 명성 범위 티어1 0~1·티어2 1~3·티어3 3~5, 귀족 각 3점.
  * 티어별 명성 총합 5 / 55 / 80.
+ *
+ * <p><b>대칭 불변식</b>(위 집계 불변식만으로는 부족해서 추가): 색별 총 비용 합이 5색 모두 동일(각 117),
+ * 티어3은 (명성, 비용 형태) 묶음마다 "가장 많이 요구하는 색"이 5색을 정확히 한 바퀴 돈다.
+ * 두 색의 비용을 맞바꾸는 오류는 장수·색분포·명성 총합 같은 <b>집계량을 전부 보존</b>하므로
+ * 집계 검증으로는 원리적으로 잡히지 않는다 — 카드 305 오류가 실제 사례였다.
  *
  * <p>색 매핑(정본 표기 → 엔진 Gem): White=DIAMOND, Blue=SAPPHIRE, Green=EMERALD, Red=RUBY, Black=ONYX.
  * 카드 id: 티어1=101~140, 티어2=201~230, 티어3=301~320 (귀족 id 1~10 과 별도 공간).
@@ -140,7 +149,7 @@ public final class CardData {
             card(303, 3, Gem.ONYX, 4, 3, 0, 3, 6, 0),
             card(304, 3, Gem.ONYX, 5, 3, 0, 0, 7, 0),
             // 청(SAPPHIRE)
-            card(305, 3, Gem.SAPPHIRE, 3, 3, 0, 3, 3, 5),
+            card(305, 3, Gem.SAPPHIRE, 3, 5, 0, 3, 3, 3),
             card(306, 3, Gem.SAPPHIRE, 4, 0, 0, 0, 0, 7),
             card(307, 3, Gem.SAPPHIRE, 4, 3, 3, 0, 0, 6),
             card(308, 3, Gem.SAPPHIRE, 5, 0, 3, 0, 0, 7),

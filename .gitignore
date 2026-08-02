@@ -29,6 +29,12 @@ logs/
 # ── TypeScript ──
 *.tsbuildinfo
 
+# ── 포켓몬 테마 에셋 (pnpm gen:pokemon 으로 재생성 가능) ──
+# 이미지는 닌텐도/게임프리크/포켓몬사 저작물이라 커밋하지 않는다.
+# 매핑 데이터(src/games/splendor/pokemon-mapping.gen.ts)와 ATTRIBUTION.md 는 커밋 대상.
+frontend/public/pokemon/art/
+frontend/public/pokemon/sprite/
+
 # ── 테스트/도구 산출물 ──
 coverage/
 .playwright-mcp/

@@ -1,10 +1,14 @@
+import { useRef } from "react";
 import { Check, Copy, Crown, Loader2, LogOut, Play } from "lucide-react";
 import { UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
+import { IpCreditLine } from "./pokemon-art";
 import { cn } from "@/lib/utils";
+import { sameUserId } from "@/store/user-id";
 import type { PlayerInfo, RoomInfo } from "@/store/types";
 
 interface RoomWaitingProps {
@@ -27,11 +31,11 @@ export function RoomWaiting({
   onStart,
   onLeave,
 }: RoomWaitingProps) {
-  const me = room.players.find((p) => p.userId === myUserId) ?? null;
+  const me = room.players.find((p) => sameUserId(p.userId, myUserId)) ?? null;
   const isHost = me?.isHost ?? false;
   const count = room.players.length;
 
-  const guests = room.players.filter((p) => p.userId !== room.hostUserId);
+  const guests = room.players.filter((p) => !sameUserId(p.userId, room.hostUserId));
   const guestsAllReady = guests.length > 0 && guests.every((p) => p.isReady);
   const canStart = isHost && count >= 2 && count <= room.maxPlayers && guestsAllReady;
 
@@ -43,15 +47,21 @@ export function RoomWaiting({
     room.players.find((p) => p.seat === seat) ?? null,
   );
 
-  async function copyCode() {
-    try {
-      await navigator.clipboard.writeText(shareCode);
-      toast.success(isPrivate ? "방 코드를 복사했습니다" : "방 ID를 복사했습니다", {
-        description: shareCode,
-      });
-    } catch {
-      toast.error("복사에 실패했습니다");
-    }
+  const { state: copyState, copy } = useCopyToClipboard();
+  const codeRef = useRef<HTMLSpanElement>(null);
+
+  // 복사: secure context 가 아니면(LAN IP 접속 등) navigator.clipboard 가 없으므로
+  // execCommand 폴백 → 그래도 안 되면 코드 텍스트를 선택해 주고 직접 복사 안내(useCopyToClipboard).
+  // 클릭 핸들러에서 동기 호출해야 사용자 제스처 컨텍스트가 유지된다(await 뒤 호출 금지).
+  function copyCode() {
+    void copy(shareCode, codeRef.current).then((result) => {
+      if (result === "copied") {
+        toast.success(isPrivate ? "방 코드를 복사했습니다" : "방 ID를 복사했습니다", {
+          description: shareCode,
+        });
+      }
+      // "manual" 은 토스트 대신 코드 자동 선택 + 아래 안내 문구로 처리(실행 가능한 상태 제공)
+    });
   }
 
   return (
@@ -73,15 +83,36 @@ export function RoomWaiting({
             className="group mt-1 flex items-center gap-2"
             title={isPrivate ? "방 코드 복사" : "방 ID 복사"}
           >
-            <span className="text-gilt font-mono text-3xl font-semibold tracking-[0.3em]">
+            <span
+              ref={codeRef}
+              className="text-gilt font-mono text-3xl font-semibold tracking-[0.3em] select-all"
+            >
               {shareCode}
             </span>
-            <Copy className="size-4 text-muted-foreground transition-colors group-hover:text-gold" />
+            {/* 아이콘/라벨 폭 고정 → "복사 → 복사됨" 전환에도 layout shift 없음 */}
+            <span className="inline-flex w-[4.5rem] shrink-0 items-center gap-1 text-xs">
+              {copyState === "copied" ? (
+                <Check className="size-4 shrink-0 text-emerald-400" />
+              ) : (
+                <Copy className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-gold" />
+              )}
+              <span
+                className={cn(
+                  "tabular-nums",
+                  copyState === "copied" ? "text-emerald-400" : "text-muted-foreground",
+                )}
+              >
+                {copyState === "copied" ? "복사됨" : copyState === "manual" ? "선택됨" : "복사"}
+              </span>
+            </span>
           </button>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {isPrivate
-              ? "이 코드를 친구에게 공유하세요."
-              : "빠른 매칭으로 배정된 방입니다."}
+          {/* 안내 문구: 높이 고정(한 줄) → 상태가 바뀌어도 아래 요소가 밀리지 않음 */}
+          <p className="mt-1 h-4 text-xs leading-4 text-muted-foreground">
+            {copyState === "manual"
+              ? "자동 복사가 차단된 환경입니다 — 선택된 코드를 ⌘/Ctrl+C 로 복사하세요."
+              : isPrivate
+                ? "이 코드를 친구에게 공유하세요."
+                : "빠른 매칭으로 배정된 방입니다."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -97,7 +128,7 @@ export function RoomWaiting({
             key={seat}
             seat={seat}
             player={player}
-            isMe={player?.userId === myUserId}
+            isMe={sameUserId(player?.userId, myUserId)}
           />
         ))}
       </div>
@@ -160,6 +191,9 @@ export function RoomWaiting({
           </Button>
         </div>
       </div>
+
+      {/* IP 고지 — 정보 위계 최하위, 게임 정보와 겹치지 않는 화면 하단(art-direction §0). */}
+      <IpCreditLine className="mt-5" />
     </div>
   );
 }

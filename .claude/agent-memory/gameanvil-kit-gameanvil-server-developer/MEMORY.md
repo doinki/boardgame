@@ -1,0 +1,7 @@
+- [회귀 가드 검증 방식](feedback_regression_guard_validation.md) — 새 테스트는 수정 전 코드에서 빨간지 확인해 보고 / 데이터 검증은 집계보다 구조적 대칭으로
+- [병렬 에이전트 서버 점유](feedback_concurrent_agent_builds.md) — 다른 에이전트가 띄운 서버(18300)·dev 서버를 죽이지 말고, 빌드 검증은 /tmp 격리 사본에서
+- [인도 후 변경 규율](feedback_post_delivery_change_discipline.md) — 조사 먼저·무리한 리팩터링 금지, "수정 안 함 + 근거 주석"도 정당한 결론, 과장 주장 금지
+- [F5 재접속 최종 판정](project_f5_reconnect_server_side_cleared.md) — onAfterLogin은 비운 게 정답, 진짜 누락은 onRejoinRoom의 outPayload(정본 경로). 클라 파싱 계약 포함
+- [상태 불일치는 시각부터 대조](feedback_state_mismatch_check_timing_first.md) — "구버전을 봤다"고 단정 말고 mtime·확인시각 대조. 추론은 나에게도 관측을 대체 못 한다
+- [격리 GameAnvil 인스턴스 띄우기](reference_isolated_gameanvil_instance.md) — 라이브 안 죽이고 포트 4종(ipc/management/TCP/WS) 바꿔 /tmp 에서 기동
+- [GameHammer 검증 갭](reference_gamehammer_tcp_only_gap.md) — 통합 초록이 WS·TS커넥터·클라 store 정상을 뜻하지 않음. KB SoT 명시

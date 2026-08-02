@@ -7,11 +7,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:layout": "node layout-tests/run.mjs",
+    "test:layout:guard": "node layout-tests/run.mjs --quick --revert all",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx}\"",
     "check": "prettier --check \"**/*.{ts,tsx,js,jsx}\"",
     "typecheck": "tsc --noEmit",
-    "gen:proto": "node scripts/gen-proto.mjs"
+    "gen:proto": "node scripts/gen-proto.mjs",
+    "gen:pokemon": "node scripts/pokemon/index.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

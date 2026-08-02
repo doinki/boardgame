@@ -23,6 +23,19 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p><b>전제</b>: 서버(SplendorGame, 127.0.0.1:18200)가 기동되어 있어야 실제 통과한다.
  * 미기동 시 connect/login 단계에서 실패한다(작성 단계에서는 컴파일만 보장).
+ *
+ * <p><b>재실행 특성 — 같은 서버 인스턴스에 연속 실행해도 안전하다.</b> 서버가 {@code userTimeout}(60s)
+ * 동안 유저를 잔류시키기 때문에 예전에는 fresh 서버가 사실상 필수였고, 두 갈래로 오염이 났다.
+ * 둘 다 해소했으므로 <b>되돌리지 말 것</b>:
+ * <ul>
+ *   <li><b>방 코드 충돌</b> → {@link #uniqueRoomCode()} 에 JVM-run salt. 이전에는 {@code T00001…}
+ *       카운터라 run 사이에 겹쳐, 잔류 방에 합류하거나(좌석 인원 오염) 그 방이 진행 중이면
+ *       {@code NAMED_ROOM_FAIL_CONTENT} 로 setup 이 깨졌다.</li>
+ *   <li><b>매칭 풀 잔류</b> → {@code Hammer.close()} 가 소켓을 닫기 전에 명시적으로
+ *       {@code leaveRoom()} → {@code logout()} 을 호출한다. 소켓만 닫으면 이전 run 의 공개 방이
+ *       매칭 풀에 WAITING 으로 남아 {@code MatchmakingTest} 의 {@code isCreated()==true} 가 깨진다.</li>
+ * </ul>
+ * 실측·대조 실험은 {@code .gameanvil/docs/audit/session-takeover-measurement.md} §8 참조.
  */
 public abstract class HammerTestBase {
 
@@ -44,9 +57,29 @@ public abstract class HammerTestBase {
         }
     }
 
-    /** 6자 표시용 방 코드(테스트 간 충돌 방지). */
+    /**
+     * JVM 실행별 고유 salt(base36 4자). {@link TestUser} 의 계정 salt 와 같은 이유로 필요하다.
+     *
+     * <p>서버 {@code userTimeout}=60s 동안 유저 객체가 노드에 잔류하므로, 방 코드가 <b>run 사이에</b>
+     * 겹치면 이전 run 이 남긴 방에 이번 run 이 합류해 버린다. 그러면 (a) 대기실이면 좌석 인원이
+     * 4명으로 불어나 스냅샷 단정이 깨지고, (b) 그 방이 이미 ROOM_PLAYING 이면
+     * {@code onJoinRoom} 이 false 를 반환해 {@code NAMED_ROOM_FAIL_CONTENT} 로 <b>setup 자체가</b>
+     * 실패한다. 실제로 2026-08-02 재접속 조사 중 이 충돌로 측정이 두 번 오염됐다.
+     *
+     * <p>salt 를 붙이면 스위트를 <b>같은 서버 인스턴스에 연속 실행</b>해도 안전해져,
+     * "fresh 서버 1회 실행 권장" 제약이 사라진다.
+     */
+    private static final String ROOM_RUN = pad(Math.floorMod(System.nanoTime(), 1679616L), 4); // 36^4
+
+    /** 6자 대문자+숫자 방 코드 = run salt 4자 + 시퀀스 2자(run 당 1296개). */
     protected static String uniqueRoomCode() {
-        return String.format("T%05d", ROOM_SEQ.incrementAndGet() % 100000);
+        return ROOM_RUN + pad(ROOM_SEQ.incrementAndGet() % 1296, 2); // 36^2
+    }
+
+    /** value 를 base36 대문자로 바꾸고 width 자리까지 '0' 으로 좌측 채움. */
+    private static String pad(long value, int width) {
+        String s = Long.toString(value, 36).toUpperCase();
+        return "0".repeat(Math.max(0, width - s.length())) + s;
     }
 
     /**

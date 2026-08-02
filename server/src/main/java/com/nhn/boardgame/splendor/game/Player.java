@@ -10,6 +10,24 @@ import java.util.Map;
  */
 public class Player {
 
+    /**
+     * GameAnvil userId. <b>int 이 맞다 — proto 가 int64 인 것과의 폭 차이는 무손실이다.</b>
+     *
+     * <p>GameAnvil 2.2 는 userId 를 int 로 정의한다: {@code BaseGameUser.getUserId()},
+     * {@code BaseSession/ISessionContext/IUserContext/IChannelUserInfo/IUserLoc.getUserId()} 가
+     * 모두 int 를 반환하고, 유저 단위 라우팅 키인 {@code IEngineApi.sendToUser(String, int, Packet)}
+     * 도 int 를 받는다. 즉 int 범위를 넘는 userId 는 엔진이 표현·라우팅할 수 없다.
+     *
+     * <p>따라서 값 흐름은 GameAnvil int → 이 필드 int → proto int64 로 <b>widening</b> 뿐이며
+     * truncation 이 생길 수 없다. truncation 은 int64 → int 방향에서만 나오는데, userId 를 담는
+     * proto 필드 8개(PlayerPublic·RoomInfoNoti.hostUserId·GameStartedNoti.seatOrder·
+     * GameState/TurnChangedNoti.currentTurnUserId·NobleVisitNoti·PlayerConnectionNoti·ResultRow)는
+     * 전부 서버→클라 방향이라 서버가 되읽는 지점이 없다.
+     *
+     * <p>이 필드를 long 으로 넓히면 오히려 프레임워크 int 경계에서 되돌리는 narrowing 이 필요해진다
+     * (예: {@code SplendorGameNode.onChannelUserInfoUpdate(..., int userId, ...)} 는 @Override 라
+     * 시그니처가 고정). 그래서 int 를 유지한다.
+     */
     public final int userId;
     public final String nickname;
     public final int seat;

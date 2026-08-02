@@ -6,7 +6,7 @@ import { GameCard } from "@/components/platform/game-card";
 import { GAMES, type GameEntry } from "@/games/registry";
 import { gameStore, useGameStore } from "@/store/game-store";
 import { isValidNickname } from "@/net";
-import { clearSession } from "@/net/session-storage";
+import { loadName, saveName } from "@/net/identity";
 
 export const Route = createFileRoute("/")({ component: LobbyScreen });
 
@@ -17,14 +17,31 @@ function LobbyScreen() {
   const [nickname, setNickname] = useState(storedNickname);
   const valid = isValidNickname(nickname);
 
-  // 플랫폼 로비 진입 = 게임 세션 이탈 → 지속 세션 식별자 클리어(F5 오복원 방지)
+  /**
+   * 저장된 이름 복원 — **재방문 시 다시 입력하지 않게** 한다.
+   *
+   * SSR 에서는 localStorage 를 읽을 수 없으므로 초기 렌더가 아니라 마운트 후에 채운다
+   * (서버/클라 첫 렌더 결과가 달라지는 hydration mismatch 방지).
+   *
+   * ⚠️ 이전 구현은 여기서 `clearSession()` 으로 계정 식별자를 지웠다. 지금은 **지우지 않는다** —
+   * 계정(uuid)은 브라우저에 상주하는 정체성이라 로비를 들렀다고 새 계정이 되면 안 된다.
+   * "로비에 왔으니 게임 세션 이탈"이라는 판단은 서버가 rejoin 플래그로 내리므로 클라가
+   * 계정을 지워서 흉내 낼 필요가 없다.
+   */
   useEffect(() => {
-    clearSession();
-  }, []);
+    if (storedNickname) return;
+    const saved = loadName();
+    if (saved) {
+      setNickname(saved);
+      gameStore.setNickname(saved); // 헤더 표시도 함께 복원
+    }
+  }, [storedNickname]);
 
   function enterGame(game: GameEntry) {
     if (!valid || !game.route) return;
-    gameStore.setNickname(nickname.trim());
+    const name = nickname.trim();
+    saveName(name); // 이름만 저장 — 계정 uuid 는 그대로다
+    gameStore.setNickname(name);
     navigate({ to: game.route });
   }
 

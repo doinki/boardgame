@@ -155,19 +155,45 @@ public class SplendorRoom extends BaseGameRoom<SplendorUser> {
         }
     }
 
+    /**
+     * 재로그인으로 이 방에 자동 재진입.
+     *
+     * <p>스냅샷을 <b>두 경로로 동시에</b> 내보낸다. 둘은 대체재가 아니라 도달 범위가 다르다
+     * (KB {@code recipe.server.out-payload-vs-broadcast-reach}):
+     * <ul>
+     *   <li><b>{@code outPayload}</b> — 엔진이 {@code LoginRes.roomRejoinPayload} 에 실어 보내며
+     *       클라는 <b>로그인 응답</b>({@code LoginResult.roomPayload})에서 파싱한다.
+     *       KB 가 규정한 <b>정본 경로</b>다 — {@code BaseGameRoom#onRejoinRoom} 문서 "outPayload 로
+     *       클라이언트에 룸 상태를 재전송한다", {@code recipe.server.base-game-room-impl} step8
+     *       "클라이언트가 받아야 할 룸 현재 상태 스냅샷을 outPayload 에 채워 보낸다".
+     *       요청자 <b>한 명에게만</b> 도달한다.</li>
+     *   <li><b>{@code sendToClients}</b> — 클라의 {@code setPacketListener} 큐로 가는 경로.
+     *       위 recipe step4 가 "리스너 큐는 sendToClients 경로만 수신"이라고 규정한다.</li>
+     * </ul>
+     *
+     * <p><b>기존 {@code sendToClients} 를 outPayload 로 "옮기지" 않고 가법으로 추가한 이유</b>:
+     * ① 상대에게 보내는 {@code PlayerConnectionNoti} 는 요청자 전용인 outPayload 로 갈 수 없다.
+     * ② {@code ReconnectTest}/{@code SessionTakeoverTest} 가 sendToClients 경로를 단정한다.
+     * ③ 클라는 스냅샷 단조 가드가 있어 중복 수신에 안전하다.
+     *
+     * <p>측정·근거: {@code .gameanvil/docs/audit/session-takeover-measurement.md} §6.2
+     */
     @Override
     public void onRejoinRoom(SplendorUser user, IPayload outPayload) {
-        // 재로그인으로 이 방에 자동 재진입(회차 3).
         user.setRole(SplendorUser.Role.TABLE);
         if (game != null && state != SplendorProtocol.RoomState.ROOM_WAITING) {
             Player me = game.findByUserId(user.getUserId());
             if (me != null) {
                 me.dropped = false; // 복귀
             }
-            // 재접속 당사자에게만 현재 스냅샷 재전송(상대 예약 카드 마스킹).
-            sendToClients(List.of(user), buildGameStateFor(user.getUserId()));
-            sendToClients(List.of(user), buildTurnChanged());
-            // 나머지 유저에게 복귀 통지.
+            // 재접속 당사자 스냅샷(상대 예약 카드 마스킹). 두 경로에 같은 인스턴스를 싣는다.
+            SplendorProtocol.GameStateNoti snapshot = buildGameStateFor(user.getUserId());
+            SplendorProtocol.TurnChangedNoti turn = buildTurnChanged();
+            outPayload.add(snapshot);                       // 정본: LoginRes.roomRejoinPayload
+            outPayload.add(turn);
+            sendToClients(List.of(user), snapshot);         // 가법: 리스너 큐
+            sendToClients(List.of(user), turn);
+            // 나머지 유저에게 복귀 통지(outPayload 로는 도달 불가 → sendToClients 전용).
             List<BaseGameUser> others = new ArrayList<>();
             for (BaseGameUser u : getAllUsersUnsafe()) {
                 if (u.getUserId() != user.getUserId()) {
@@ -180,7 +206,9 @@ public class SplendorRoom extends BaseGameRoom<SplendorUser> {
             }
         } else {
             // 대기실/결과 재진입: 룸 정보 재전송.
-            sendToClients(List.of(user), buildRoomInfo());
+            SplendorProtocol.RoomInfoNoti info = buildRoomInfo();
+            outPayload.add(info);                           // 정본
+            sendToClients(List.of(user), info);             // 가법
         }
     }
 

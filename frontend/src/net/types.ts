@@ -20,9 +20,24 @@ import type {
   TokenMap,
 } from "@/store/types";
 
+/**
+ * 연결이 끊긴 **이유**. `connection: "error"` 와 함께 전달돼 안내 문구를 고른다.
+ *
+ * - `dropped`        소켓 끊김 — 커넥터 `onDisconnect`.
+ *                    **실측상 중복 로그인으로 밀려날 때도 이 경로로 온다**(2026-08-02, 2계정 라이브).
+ *                    즉 이 값만으로는 "네트워크 끊김"과 "밀려남"을 구분할 수 없다.
+ * - `session-closed` 서버가 세션을 닫음 — 커넥터 `onSessionClose`.
+ * - `displaced`      "다른 곳에서 접속되어 밀려남"이 **서버 통보로 확정**된 경우.
+ *                    서버측 통보 메시지가 준비되는 대로 이 값으로 배선한다(wiring point 참조).
+ *
+ * `displaced` 를 따로 둔 이유: 지금은 원인을 클라가 단정할 수 없어 단정적 문구를 쓰면 거짓
+ * 안내가 된다. 서버가 확정 통보를 주면 그때만 단정한다.
+ */
+export type DisconnectReason = "dropped" | "session-closed" | "displaced";
+
 /** 커넥터 → 앱 방향 이벤트 (서버 Noti + 연결 상태) */
 export type NetEvent =
-  | { type: "connection"; state: ConnectionState }
+  | { type: "connection"; state: ConnectionState; reason?: DisconnectReason }
   | {
       type: "loggedIn";
       userId: string;

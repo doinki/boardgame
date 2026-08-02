@@ -1,8 +1,9 @@
 import { Crown, LogOut, RotateCcw, Trophy } from "lucide-react";
-import { Gem } from "@/components/gem";
+import { GemToken, IpCreditLine } from "./pokemon-art";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { resultReasonText, type GameResult } from "@/store/types";
+import { sameUserId } from "@/store/user-id";
 
 /** screen-008-result: 순위·승자·최종 점수 + 다시하기/나가기 */
 export function ResultScreen({
@@ -23,10 +24,10 @@ export function ResultScreen({
 
   return (
     <div className="animate-fade-up mx-auto flex w-full max-w-lg flex-col items-center gap-6 py-8">
-      {/* 보석 헤더 */}
+      {/* 보석 헤더 — 보드와 같은 판독 규칙(젬 색 + 타입 글리프)을 그대로 쓴다. */}
       <div className="flex gap-2">
         {(["emerald", "sapphire", "ruby", "diamond", "onyx", "gold"] as const).map((g) => (
-          <Gem key={g} color={g} size="md" />
+          <GemToken key={g} color={g} size="md" />
         ))}
       </div>
 
@@ -38,7 +39,12 @@ export function ResultScreen({
 
       {/* 승자 스포트라이트 */}
       {winners.length > 0 && (
-        <div className="ring-gold animate-pulse-ring flex flex-col items-center gap-1 rounded-2xl bg-gold-muted px-8 py-4 text-center">
+        <div
+          className="ring-gold animate-pulse-ring flex flex-col items-center gap-1 rounded-2xl px-8 py-4 text-center"
+          // 배경 실루엣 위에 놓이므로 **불투명 서피스**로 만든다(§5.1 — 반투명 패널 위 텍스트 금지).
+          // 이전의 `bg-gold-muted`(투명도 14%)와 같은 색감이되 card 위에 합성해 불투명하다.
+          style={{ background: "color-mix(in oklab, var(--gold) 14%, var(--card))" }}
+        >
           <span className="inline-flex items-center gap-1.5 text-gilt text-xl font-bold">
             <Crown className="size-5 text-gold" />
             {winners.map((w) => w.nickname).join(", ")}
@@ -58,7 +64,7 @@ export function ResultScreen({
           <span className="text-right">카드</span>
         </div>
         {ranking.map((r) => {
-          const isMe = r.userId === myUserId;
+          const isMe = sameUserId(r.userId, myUserId);
           return (
             <div
               key={r.userId}
@@ -92,6 +98,9 @@ export function ResultScreen({
           <LogOut className="size-4" /> 나가기
         </Button>
       </div>
+
+      {/* IP 고지 — 정보 위계 최하위(art-direction §0). */}
+      <IpCreditLine />
     </div>
   );
 }

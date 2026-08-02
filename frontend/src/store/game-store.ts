@@ -6,6 +6,7 @@
  * - React 는 `useGameStore(selector)` 로 구독한다(useSyncExternalStore, SSR 안전).
  */
 import { useSyncExternalStore } from "react";
+import type { DisconnectReason } from "@/net/types";
 import type {
   ActionRejected,
   ConnectionState,
@@ -16,6 +17,7 @@ import type {
   RoomInfo,
   SessionPhase,
 } from "./types";
+import { sameUserId } from "@/store/user-id";
 
 export interface GameState {
   /** 세션 화면 단계 */
@@ -42,6 +44,11 @@ export interface GameState {
   lastRejected: ActionRejected | null;
   /** 사용자 노출용 에러 메시지 */
   error: string | null;
+  /**
+   * `connection === "error"` 일 때의 원인. 안내 문구를 고르는 데만 쓴다.
+   * 정상 상태로 돌아가면 null 로 정리된다.
+   */
+  disconnectReason: DisconnectReason | null;
 }
 
 const initialState: GameState = {
@@ -57,6 +64,7 @@ const initialState: GameState = {
   reconnectDeadlines: {},
   lastRejected: null,
   error: null,
+  disconnectReason: null,
 };
 
 class GameStore {
@@ -83,8 +91,25 @@ class GameStore {
 
   // ── 액션 (네트워크 이벤트/컨트롤러가 호출) ──────────────────────
 
-  setConnection(connection: ConnectionState) {
-    this.set({ connection });
+  /**
+   * 연결 상태 반영. `error` 로 갈 때만 원인을 기록하고, 그 외 상태로 가면 원인을 정리한다
+   * (재접속에 성공했는데 이전 종료 사유가 남아 잘못된 안내가 뜨는 것을 막는다).
+   *
+   * **`displaced` 는 덮어쓰지 않는다.** 세션이 밀려나면 커넥터가 `onSessionClose`(확정 사유) 를
+   * 준 **직후 소켓이 닫히며 `onDisconnect`(사유 미상)** 가 뒤따른다. 나중 것이 이기면 확정 사유가
+   * "네트워크 끊김"으로 강등돼 오안내가 된다 — 가장 구체적인 사유를 유지한다.
+   * (정상 재연결 시 `connecting`/`connected` 를 거치며 자연히 초기화된다.)
+   */
+  setConnection(connection: ConnectionState, reason?: DisconnectReason) {
+    if (connection !== "error") {
+      this.set({ connection, disconnectReason: null });
+      return;
+    }
+    const keepDisplaced = this.state.disconnectReason === "displaced";
+    this.set({
+      connection,
+      disconnectReason: keepDisplaced ? "displaced" : (reason ?? null),
+    });
   }
 
   setPhase(phase: SessionPhase) {
@@ -193,7 +218,7 @@ class GameStore {
     if (g) {
       patch.game = {
         ...g,
-        players: g.players.map((p) => (p.userId === userId ? { ...p, conn } : p)),
+        players: g.players.map((p) => (sameUserId(p.userId, userId) ? { ...p, conn } : p)),
       };
     }
     // 대기실에서도 반영
@@ -201,7 +226,7 @@ class GameStore {
     if (room) {
       patch.room = {
         ...room,
-        players: room.players.map((p) => (p.userId === userId ? { ...p, conn } : p)),
+        players: room.players.map((p) => (sameUserId(p.userId, userId) ? { ...p, conn } : p)),
       };
     }
     this.set(patch);

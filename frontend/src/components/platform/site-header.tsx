@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Gem } from "@/components/gem";
 import { ConnectionStatus } from "./connection-status";
+import { IdentityMenu } from "./identity-menu";
 import { ThemeToggle } from "./theme-toggle";
 import { useGameStore } from "@/store/game-store";
 
 export function SiteHeader() {
-  const nickname = useGameStore((s) => s.nickname);
   const connection = useGameStore((s) => s.connection);
   return (
     <header className="sticky top-0 z-30 border-b border-border/60 bg-background/70 backdrop-blur-xl">
@@ -22,11 +22,8 @@ export function SiteHeader() {
         </Link>
         <div className="flex items-center gap-3">
           {connection !== "idle" && <ConnectionStatus />}
-          {nickname && (
-            <span className="hidden text-sm text-muted-foreground sm:inline">
-              <span className="text-foreground/80">{nickname}</span> 님
-            </span>
-          )}
+          {/* 이름 표시 + 변경(계정 uuid 는 불변) */}
+          <IdentityMenu />
           <ThemeToggle />
         </div>
       </div>

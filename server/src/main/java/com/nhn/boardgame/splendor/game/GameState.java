@@ -37,7 +37,10 @@ public class GameState {
     /** 직전 카드 구매로 발생한 귀족 방문(있으면 NobleVisitNoti 를 GameStateNoti 보다 먼저 발행). */
     public NobleVisit pendingNobleVisit = null;
 
-    /** 귀족 방문 이벤트. */
+    /**
+     * 귀족 방문 이벤트. userId 가 int 인데 {@code NobleVisitNoti.userId} 가 int64 인 것은
+     * 무손실 widening 이며 의도된 것이다 — 근거는 {@link Player#userId} 주석 참조.
+     */
     public record NobleVisit(int userId, int nobleId) {
     }
 

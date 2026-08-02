@@ -1,21 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, LogOut, RefreshCw } from "lucide-react";
 import { PlayMenu } from "@/components/games/splendor/play-menu";
 import { MatchmakingOverlay } from "@/components/games/splendor/matchmaking-overlay";
 import { RoomWaiting } from "@/components/games/splendor/room-waiting";
 import { GamePlaceholder } from "@/components/games/splendor/game-placeholder";
 import { GameBoard, isGameReady } from "@/components/games/splendor/game-board";
 import { ResultScreen } from "@/components/games/splendor/result-screen";
+import {
+  GEN1_STARTER_DEXES,
+  nobleBackdropSkins,
+  PokemonBackdrop,
+  skinByDex,
+} from "@/components/games/splendor/pokemon-art";
 import { Gem } from "@/components/gem";
 import { Button } from "@/components/ui/button";
 import { useNet } from "@/net/session-context";
 import { NetError } from "@/net";
-import { loadNickname, saveNickname } from "@/net/session-storage";
+import { loadName, saveName } from "@/net/identity";
+import type { DisconnectReason } from "@/net/types";
 import { gameStore, useGameStore } from "@/store/game-store";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/games/splendor")({ component: SplendorSession });
+
+/**
+ * 연결 종료 사유별 안내 문구.
+ *
+ * **브라우저당 한 계정**이라 같은 브라우저의 다른 탭에서 접속하면 기존 탭이 밀려난다(최신 승계).
+ *
+ * ⚠️ 실측(2계정 라이브, 2026-08-02): 밀려난 탭에는 `onSessionClose` 가 아니라
+ * **`onDisconnect`(소켓 끊김)** 가 온다. 즉 클라 신호만으로는 "밀려남"과 "네트워크 끊김"을
+ * **구분할 수 없다.** 그래서 두 경우 모두 원인을 단정하지 않고 **둘 다 언급**한다 —
+ * 정책상 중복 접속이 구조적으로 흔해졌으므로 그쪽을 먼저 쓴다. 복구 행동("다시 접속")은
+ * 어느 쪽이든 동일하므로 안내가 모호해도 사용자가 할 일은 분명하다.
+ *
+ * 서버가 확정 통보를 보내기 시작하면 `displaced` 로 들어와 단정적인 문구가 나간다
+ * (그때 이 UI 는 손댈 필요가 없다 — `gameanvil-client.ts` 의 wiring point 참조).
+ */
+function disconnectMessage(reason: DisconnectReason | null): {
+  title: string;
+  description: string;
+} {
+  if (reason === "displaced") {
+    return {
+      title: "다른 곳에서 접속되어 연결이 종료되었습니다",
+      description:
+        "같은 계정으로 새로 접속하면 기존 접속은 종료됩니다. 이 창에서 계속하려면 다시 접속하세요.",
+    };
+  }
+  // dropped · session-closed · 미상 — 원인 단정 불가(위 주석 참조)
+  return {
+    title: "연결이 종료되었습니다",
+    description:
+      "같은 브라우저의 다른 탭에서 접속했거나, 네트워크 연결이 끊어졌습니다. 이 창에서 계속하려면 다시 접속하세요.",
+  };
+}
 
 function reportError(err: unknown, fallback: string) {
   const msg = err instanceof NetError ? err.message : fallback;
@@ -33,13 +73,14 @@ function SplendorSession() {
   const result = useGameStore((s) => s.result);
   const nickname = useGameStore((s) => s.nickname);
   const myUserId = useGameStore((s) => s.myUserId);
+  const disconnectReason = useGameStore((s) => s.disconnectReason);
 
   const [busy, setBusy] = useState(false);
   const bootstrapped = useRef(false);
 
   const bootstrap = useCallback(async (nick: string) => {
     try {
-      saveNickname(nick); // F5 복원용 세션 지속(guestId 는 어댑터가 sessionStorage 로 지속)
+      saveName(nick); // 이름 지속(계정 uuid 는 어댑터가 localStorage 로 지속)
       gameStore.setPhase("connecting");
       // 로그인 성공 시 `loggedIn` 이벤트 핸들러(session-context)가 복귀 분기로 phase 를 정한다:
       // matching→매칭대기, rejoinRoom→스냅샷 대기(이후 RoomInfo/GameState 가 화면 결정), 그 외→lobby.
@@ -55,7 +96,7 @@ function SplendorSession() {
     if (bootstrapped.current) return;
     let nick = nickname;
     if (!nick) {
-      const saved = loadNickname();
+      const saved = loadName();
       if (saved) {
         nick = saved;
         gameStore.setNickname(saved); // F5 복원: 저장된 닉네임으로 자동 재로그인
@@ -154,19 +195,29 @@ function SplendorSession() {
     if (!nickname) return <Centered>로비로 이동 중…</Centered>;
 
     if (connection === "error") {
+      const notice = disconnectMessage(disconnectReason);
       return (
         <Centered>
-          <div className="flex flex-col items-center gap-4 text-center">
-            <p className="text-sm text-muted-foreground">서버에 연결하지 못했습니다.</p>
-            <Button
-              onClick={() => {
-                gameStore.setConnection("idle");
-                void bootstrap(nickname || loadNickname() || "");
-              }}
-            >
-              <RefreshCw className="size-4" />
-              다시 시도
-            </Button>
+          <div className="flex max-w-md flex-col items-center gap-4 text-center">
+            <p className="text-base font-medium">{notice.title}</p>
+            <p className="text-sm text-balance text-muted-foreground">{notice.description}</p>
+            {/* 복구 경로 2개: 이 탭에서 다시 붙기 / 로비로 빠지기.
+                쫓긴 탭에서 "다시 접속"을 누르면 이번엔 이 탭이 최신이 되어 접속에 성공한다. */}
+            <div className="mt-1 flex gap-2">
+              <Button
+                onClick={() => {
+                  gameStore.setConnection("idle");
+                  void bootstrap(nickname || loadName() || "");
+                }}
+              >
+                <RefreshCw className="size-4" />
+                다시 접속
+              </Button>
+              <Button variant="outline" onClick={() => navigate({ to: "/" })}>
+                <LogOut className="size-4" />
+                로비로
+              </Button>
+            </div>
           </div>
         </Centered>
       );
@@ -237,13 +288,61 @@ function SplendorSession() {
 
   // 스플렌더 게임 보드만 뷰포트 100% 고정·무스크롤(데스크탑). 그 외 화면은 중앙정렬 + 내부 스크롤.
   // (플랫폼 로비/공용 셸은 이 라우트 밖이라 기존 스크롤 동작 그대로 유지.)
-  const boardReady = phase === "playing" && isGameReady(game);
+  /**
+   * 보드 렌더 조건에 **연결 오류가 아닐 것**을 포함한다.
+   *
+   * 이게 없으면 쫓겨난 탭(중복 로그인)이 `phase`·`game` 스냅샷을 그대로 들고 있어서
+   * `content()` 가 아예 호출되지 않고 **멈춘 보드만 계속 보인다** — 헤더의 작은 "오류" 배지가
+   * 유일한 신호가 되어, 정작 안내가 가장 필요한 순간(게임 중 밀려남)에 안내가 안 나온다.
+   * (라이브 2계정 실측으로 발견. 끊긴 보드를 계속 조작하게 두는 것보다 안내+복구가 옳다.)
+   */
+  const boardReady = phase === "playing" && isGameReady(game) && connection !== "error";
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    /**
+     * 보드의 높이 기준선 — **절대배치로 "정의된(definite) 높이"를 만든다.**
+     *
+     * 정공법(공용 셸 flex 체인 + `min-h-0`)을 실제로 구현해 실측해 봤고, **실패했다**:
+     * 셸(`min-h-svh`) → `.app-shell-body`(flex-1) → `main`(flex-1) 체인은 각 단계의 높이가
+     * 자식 컨텐츠에 의해 결정되는 **순환 참조**라 CSS 가 이 체인의 높이를 indefinite 로 취급한다.
+     * 그 결과 `%` 높이가 해석되지 않아(`min-height:100%` → 0 취급) 카드의
+     * `aspect-[3/4] + h-full` 이 붕괴했다(실측: 카드 116×155 → **2×3px**, 보드 높이 743 → 636).
+     * `:has()` 로 공용 래퍼의 min-height 를 풀어도 순환 자체는 남아 동일하게 붕괴했다.
+     *
+     * 절대배치는 그 순환을 끊는다: `inset-0` 이 부모(main)의 패딩박스로 높이를 **확정**하므로
+     * 아래로 내려가는 `%`/aspect 체인이 전부 정상 동작한다(카드가 가용 높이에 맞춰 스케일).
+     * in-flow 기여가 0이라 공용 셸을 밀지 않고, `__root.tsx` 를 건드릴 필요도 없다.
+     *
+     * 스크롤 정책(클리핑 금지): 이 래퍼가 `overflow-auto` 이고 보드 루트는 `min-h-full` + 내부
+     * 축소 하한(카드 그리드 `min-h`)을 갖는다. 정상 데스크탑에서는 정확히 맞아 스크롤이 없고,
+     * 창이 하한보다 낮아지면 보드가 래퍼보다 커져 **잘리는 대신 스크롤**된다.
+     * (뷰포트 단위는 셸의 `svh` 를 그대로 따른다 — `dvh` 는 브라우저 UI 접힘에 따라 값이 변해
+     *  게임 중 보드 높이가 흔들리므로, 고정 높이 보드에는 stable 인 svh 가 맞다. 데스크탑에선 동일.)
+     */
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/*
+        ── 포켓몬 배경 레이어 (art-direction §5.1~§5.3) ─────────────────────────
+        **스플렌더 게임 화면에만** 적용한다(테마 적용 범위 = 006 대기실 · 007 보드 · 008 결과).
+        플랫폼 공용 화면(로비·게임선택·매칭·`__root`)은 이 라우트 밖이라 중립 다크 톤 그대로다.
+
+        007 보드의 배경은 여기가 아니라 **테이블 펠트(카드 그리드) 안에 병합**돼 있다 —
+        보드는 화면 전체를 정보로 채우므로 "측면 잔여 공간"이 펠트 안쪽에 생기기 때문이다.
+        여기서는 가운데가 좁은 카드(대기실·결과)라 main 전체가 잔여 공간이다.
+
+        문서 흐름 밖(absolute inset-0) + pointer-events-none 이라 레이아웃·조작에 영향이 0이다.
+      */}
+      {phase === "room" && (
+        <PokemonBackdrop skins={GEN1_STARTER_DEXES.map(skinByDex)} layout="row" height="58%" />
+      )}
+      {phase === "result" && (
+        <PokemonBackdrop skins={nobleBackdropSkins(game?.nobles ?? [])} layout="sides" />
+      )}
       {boardReady ? (
-        <GameBoard onLeave={onLeave} />
+        <div className="absolute inset-0 overflow-auto">
+          <GameBoard onLeave={onLeave} />
+        </div>
       ) : (
-        <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 items-center justify-center overflow-y-auto px-4 py-8 sm:px-6">
+        // relative: 위 배경 레이어(absolute)보다 뒤 DOM 순서 + positioned 로 만들어 정보가 항상 위에 온다.
+        <div className="relative mx-auto flex min-h-0 w-full max-w-6xl flex-1 items-center justify-center overflow-y-auto px-4 py-8 sm:px-6">
           {content()}
         </div>
       )}
