@@ -8,7 +8,10 @@ WORKDIR /app
 
 # pnpm (package.json 의 packageManager 필드가 없으므로 버전을 명시)
 ARG PNPM_VERSION=11.5.3
-RUN corepack enable && corepack prepare "pnpm@${PNPM_VERSION}" --activate
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends unzip && \
+    corepack enable && \
+    corepack prepare "pnpm@${PNPM_VERSION}" --activate
 
 # 의존성 레이어 캐시: lock 파일만 먼저 복사
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
