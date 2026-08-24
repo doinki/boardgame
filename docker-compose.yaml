@@ -25,6 +25,8 @@ services:
     restart: unless-stopped
     environment:
       TZ: ${TZ:-Asia/Seoul}
+      # 튜닝 값만. 필수 --add-opens 목록은 이미지의 GAMEANVIL_OPTS 에 고정돼 있어
+      # 이 값을 어떻게 덮어써도 부팅이 깨지지 않는다(server/Dockerfile 참조).
       JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+UseZGC -Dfile.encoding=UTF-8}
     ports:
       # 브라우저용 WebSocket — nginx 가 이 포트로 프록시한다

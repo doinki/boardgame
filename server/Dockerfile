@@ -36,7 +36,15 @@ RUN groupadd -r app && useradd -r -g app app
 
 COPY --from=build /src/app.jar ./app.jar
 
-# 컨테이너 메모리 한계를 인식하도록. 필요하면 compose 에서 JAVA_OPTS 로 덮어쓴다.
+# GameAnvil 필수 JVM 플래그 — **없으면 부팅이 실패한다**.
+#   FiberScheduler 가 java.lang.ThreadBuilders$VirtualThreadBuilder 에 리플렉션으로 접근하고
+#   netty 가 Unsafe 를 쓴다. 빠지면 기동 중 InaccessibleObjectException 으로 죽는다.
+#   ⚠️ server/build.gradle 의 gameAnvilJvmArgs 와 같은 목록을 유지해야 한다(-Xmx 만 제외:
+#      컨테이너에서는 아래 MaxRAMPercentage 로 대체한다).
+#   JAVA_OPTS 와 분리해 둔 이유: .env 에서 JAVA_OPTS 를 덮어써도 이 플래그는 남아야 한다.
+ENV GAMEANVIL_OPTS="--add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.lang.invoke=ALL-UNNAMED --add-opens java.base/jdk.internal.misc=ALL-UNNAMED --add-opens java.base/java.nio=ALL-UNNAMED -Dio.netty.tryReflectionSetAccessible=true -Dio.netty.noUnsafe=false"
+
+# 컨테이너 메모리 한계를 인식하도록. 필요하면 compose 에서 JAVA_OPTS 로 덮어쓴다(튜닝 전용).
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseZGC -Dfile.encoding=UTF-8"
 
 # GameAnvilConfig.json 은 jar 안에 번들된다(src/main/resources).
@@ -53,4 +61,4 @@ USER app
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=5 \
   CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/18300' || exit 1
 
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java $GAMEANVIL_OPTS $JAVA_OPTS -jar /app/app.jar"]

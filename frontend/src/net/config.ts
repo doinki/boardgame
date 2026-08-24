@@ -5,7 +5,7 @@
  *    로그인/입장/매칭이 조용히 실패하지 않는다.
  *
  * ## 접속 주소 결정 (우선순위)
- *   1. `VITE_GA_WS_URL` — 전체 URL override. 운영(HTTPS/nginx) 경로. 예: `wss://dongin.kim`
+ *   1. `VITE_GA_WS_URL` — 전체 URL override. 운영(HTTPS/nginx) 경로. 예: `wss://boardgame.dongin.kim`
  *   2. `VITE_GA_HOST` / `VITE_GA_PORT` — 개별 override
  *   3. 폴백 — 페이지를 연 호스트 + 18300, 스킴은 **페이지 프로토콜에서 파생**
  *
@@ -19,7 +19,7 @@
  *   `url = `${useSsl ? "wss" : "ws"}://${host}:${port}/gameAnvil``
  * 즉 **경로 `/gameAnvil` 은 커넥터가 붙이고, 포트는 항상 삽입된다.** 그래서 여기서는
  * 전체 URL 을 넘기지 않고 `host`/`port`/`useSsl` 세 값으로 분해해 둔다.
- * 포트 없는 `wss://dongin.kim` 은 443 으로 채워져 `wss://dongin.kim:443/gameAnvil` 이 되는데,
+ * 포트 없는 `wss://boardgame.dongin.kim` 은 443 으로 채워져 `wss://boardgame.dongin.kim:443/gameAnvil` 이 되는데,
  * WHATWG URL 이 스킴 기본 포트를 제거하므로(실측: `new URL("wss://a:443/x").href === "wss://a/x"`)
  * 브라우저가 실제로 여는 소켓과 보내는 `Host` 헤더는 **포트 없는 형태와 완전히 동일**하다.
  * nginx 의 `location /gameAnvil` 경로 프록시 구성에 그대로 쓸 수 있다.
